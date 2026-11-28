@@ -152,11 +152,15 @@ struct AddArticleIntent: AppIntent {
 
     /// Extracts and saves the article into the Reader's Articles list.
     ///
-    /// - Returns: A dialog naming the saved article.
+    /// Deliberately returns NO dialog: a confirmation banner on every
+    /// share is noise once the pipeline is trusted (user decision
+    /// 2026-11-28 — "it works so it's okay"). Thrown failures still
+    /// surface through Shortcuts' own error presentation.
+    ///
     /// - Throws: Rethrows extraction/saving failures (bad URL, unreadable page).
     @MainActor
-    func perform() async throws -> some IntentResult & ProvidesDialog {
-        let book = try await ReaderStore.shared.addArticle(from: url)
-        return .result(dialog: "Saved \"\(book.title)\"")
+    func perform() async throws -> some IntentResult {
+        _ = try await ReaderStore.shared.addArticle(from: url)
+        return .result()
     }
 }
