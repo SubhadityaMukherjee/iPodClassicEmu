@@ -84,6 +84,22 @@ enum Theme {
     static func wheelEdge(_ theme: Int) -> Color {
         theme == 1 ? Color(white: 0.66) : wheelEdge
     }
+
+    /// Wheel-rim shadow shade for the gradient falloff at the wheel's
+    /// outer edge. `level` 0–1 blends the face color toward the body so
+    /// the wheel/body seam reads as a soft crease instead of a crisp
+    /// line. The falloff must live ON the wheel: on the black body a
+    /// shadow drawn OUTSIDE the wheel is invisible (black on black) —
+    /// user feedback 2026-11-28 ("the shadow is still not there").
+    ///
+    /// - Parameters:
+    ///   - theme: 0 = classic black, 1 = silver.
+    ///   - level: 0 = face color, 1 = fully melted into the body.
+    /// - Returns: The interpolated edge shade.
+    static func wheelEdgeShade(_ theme: Int, _ level: Double) -> Color {
+        theme == 1 ? Color(white: 0.66 - 0.32 * level)   // 0.66 → 0.34
+                   : Color(white: 0.175 - 0.16 * level)  // 0.175 → 0.015 ≈ body black
+    }
     /// Wheel label-glyph color for a theme.
     ///
     /// - Parameter theme: 0 = classic black, 1 = silver.
