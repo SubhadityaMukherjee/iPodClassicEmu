@@ -28,12 +28,14 @@
 		2A24788AE5C41023F1FB9BA4 /* ScreenView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2D27AABC7BF76B6F5AEB616 /* ScreenView.swift */; };
 		3745E1CB511E64BEE553FC6B /* ReaderFontTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06E5B68A6556EACB64528E07 /* ReaderFontTests.swift */; };
 		37973EB02E0F882BFF436B15 /* CameraShortcut.swift in Sources */ = {isa = PBXBuildFile; fileRef = E06640F863889753F8AADBCC /* CameraShortcut.swift */; };
+		3AE50686D50A04F8BC2C6D2E /* PendingArticlesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EDDBFE16A5EEBE0980B035F /* PendingArticlesTests.swift */; };
 		3F918DA5FAD2C48FFAD5F7C5 /* NotesStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45DA368CF25B19FEF8CE837C /* NotesStore.swift */; };
 		48A1D433ED95B265BA9FFF8E /* MusicService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EC998CD72BCE921ABFBE36B /* MusicService.swift */; };
 		49DCC1994A75C4D092BFC6F3 /* SettingsScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B937A3043FF83416A501A21 /* SettingsScreens.swift */; };
 		4A7AA2D092F341A3B862F982 /* RecentActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEC76A0EE8D725423D5E6476 /* RecentActivity.swift */; };
 		4BD1E8D4B100E2FDCBF6BCD1 /* TranscriptStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7523D39BD43BC86DA36A65DF /* TranscriptStoreTests.swift */; };
 		4C705C26710B6749CAF056D5 /* ClockStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53777219020A6ED4B6227EC2 /* ClockStateTests.swift */; };
+		4E3285323149372BDB861DB0 /* PendingArticles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B71A2C4A03DEA082D4F01EF /* PendingArticles.swift */; };
 		54710389A162814D393AAE41 /* MenuComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F9F9D030FECE8C1639FE2E6 /* MenuComponents.swift */; };
 		56BE29D96A4FF46D3EBF2E5B /* PhotosScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = D17DE565AD80520CFE579A08 /* PhotosScreens.swift */; };
 		58033FFEF60260FBB8E71E00 /* ArtworkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAA84631978E21F3027590F4 /* ArtworkView.swift */; };
@@ -47,12 +49,13 @@
 		6CBA67E33C845F4D22F2422D /* MusicScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D783A264CBB399887431ACB /* MusicScreens.swift */; };
 		7329DE1397D725EDB894E00A /* TourScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEAA91BB4F824B867C611B9E /* TourScreen.swift */; };
 		73FA6EAAFE03B6950EF38587 /* FluidAudio in Frameworks */ = {isa = PBXBuildFile; productRef = 9FA83B1241C42CB2EE7E1529 /* FluidAudio */; };
-		7B50BFDA85F41723706F0125 /* iPodClassicWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = CD6F565DF47F4CC5E35EA0A3 /* iPodClassicWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		76187580325716ED93B3330B /* iPodClassicShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5230DE04CFDB45D57DE733E1 /* iPodClassicShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		7F8ADF4FC8E0E7C16628F2EA /* CameraModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9362F34A0BC5DC660638C04 /* CameraModel.swift */; };
 		82178975957CBC3C2277CBC0 /* CRTOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2252DE6110093E2FF64B7404 /* CRTOverlay.swift */; };
 		84BE9FB1EF58F9433F774C38 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6FF7E771867E7BE0B289EE5 /* AppModel.swift */; };
 		8597481095F12B2C194F87FC /* NotesScrollTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDB9D303648B22CE1E54B4FC /* NotesScrollTests.swift */; };
 		8666FBF276B03771BDBF724E /* AudiobookModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8012886E4153BAF267BB6B2 /* AudiobookModelTests.swift */; };
+		86FC0E548A97CBE9CEA61F7A /* PendingArticles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B71A2C4A03DEA082D4F01EF /* PendingArticles.swift */; };
 		89DD749F8A866745DF1D1A08 /* RecorderScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59116EF21FFA3688484F038F /* RecorderScreens.swift */; };
 		8A5ED5850A23A7E669057EB8 /* SetupScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 930DFFDE7B5BAFC6023F6530 /* SetupScreen.swift */; };
 		8B9A0259A4FB90FE3B22B7B2 /* ShortcutsIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = A27AC5900221DBDC037A7BA4 /* ShortcutsIntegration.swift */; };
@@ -72,6 +75,7 @@
 		AE8A9D30DCA46141223929DB /* TimeFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B37641D1E5AA57A45A02D07 /* TimeFormat.swift */; };
 		AEBF95D90A2A55989C2F7BF4 /* iPodClassicWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47CFD786881A4C8FC43D00DB /* iPodClassicWidgets.swift */; };
 		AF0B029055EBE310E79A0C5C /* E2ETests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FFA9E69DB00DC268067DD8B /* E2ETests.swift */; };
+		AFBB0F254C12628A627730EE /* ReaderDefaultsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27081838E807E470263C2CD9 /* ReaderDefaultsTests.swift */; };
 		B733F817F5B3B9093CB866F2 /* AudiobookModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200C938E15034523126C2E9B /* AudiobookModel.swift */; };
 		B76D53E858C71EE4F8BEBFF0 /* ReadAloudTTS.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A3EF486F7ABF2C6D08FD432 /* ReadAloudTTS.swift */; };
 		B96435FA601253641FD082E8 /* MenuSelectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F0BA7A87D4C96CA3F5D5FCF /* MenuSelectionTests.swift */; };
@@ -87,6 +91,7 @@
 		CFDD1A4C408D3DD5D81C6940 /* BinauralScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B882A05605D681D6A37EC722 /* BinauralScreen.swift */; };
 		D02C0198585EAED846BF5DBB /* ArticleExtractorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CC54D402F0138048777F665 /* ArticleExtractorTests.swift */; };
 		D125AB206DD4B1FE8D5E9041 /* LiveActivityManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA0A6C1D9DB76AB97F4D6F24 /* LiveActivityManager.swift */; };
+		D381B6B53CFEA6006D108543 /* PendingArticles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B71A2C4A03DEA082D4F01EF /* PendingArticles.swift */; };
 		D5C53EE55B0A32B20C285C92 /* ArticleExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1035841ACC4F2D1DC6D74A91 /* ArticleExtractor.swift */; };
 		D93BC0C3A503AABC32924039 /* CalendarScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE2E3AD1DB7B7119152CD5DA /* CalendarScreen.swift */; };
 		D9C3E1A951A095242DAEFF0D /* FeatureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF076EEBD7582FD738F82631 /* FeatureTests.swift */; };
@@ -95,6 +100,8 @@
 		E2D217A7A044EB9CB4696610 /* DeviceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E080A36D7C3483C01ABF12C1 /* DeviceView.swift */; };
 		E954CC287B67D09481ED552D /* TrackActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F111ADEC20D007E2D55671F /* TrackActivityAttributes.swift */; };
 		EEB1F20EF65FFEEE9D31DF66 /* HomeScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83813FFB62AFA2BA71D7B05D /* HomeScreen.swift */; };
+		F0E1C1004BB2AD467D22B695 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3B1CEE8678A0221A5BB3EA6 /* ShareViewController.swift */; };
+		F158E272C88AC49F5EE768F6 /* ArticleIngest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96CF024FC8B5396990DA8FB2 /* ArticleIngest.swift */; };
 		F92BF08BFBC6D8B5DF9C9EB5 /* CoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 483C3AD40EF6C81CCFC50B95 /* CoreTests.swift */; };
 		F9E16E555874477D62C613D3 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2803B556B5B7050105E7CFB4 /* Theme.swift */; };
 		FBFCC04B6C4BCA7FE19B3ECD /* PhotoLibraryModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6386B4A55E1B30CAE0EA14D /* PhotoLibraryModel.swift */; };
@@ -103,19 +110,19 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
-		1B0308898AC177CE73D1F64D /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 71574A89CE8CF4AB0F83A735 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = BF132D00C6E6D5765927A408;
-			remoteInfo = iPodClassicWidgets;
-		};
 		6BC59B5FB470443B0B7A8379 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 71574A89CE8CF4AB0F83A735 /* Project object */;
 			proxyType = 1;
 			remoteGlobalIDString = 9A29DF893980B70CC4EABB5B;
 			remoteInfo = iPodClassic;
+		};
+		856A817CF30342E1118F5576 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 71574A89CE8CF4AB0F83A735 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 031FB3BF54D9C614ABDAEB78;
+			remoteInfo = iPodClassicShare;
 		};
 		91BCF740473B07250C133733 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -133,7 +140,7 @@
 			dstPath = "";
 			dstSubfolderSpec = 13;
 			files = (
-				7B50BFDA85F41723706F0125 /* iPodClassicWidgets.appex in Embed Foundation Extensions */,
+				76187580325716ED93B3330B /* iPodClassicShare.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -144,6 +151,7 @@
 		002EA79AA1F8371F29742EE8 /* QASeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QASeed.swift; sourceTree = "<group>"; };
 		06464256EE519A5BD50EA73F /* iPodClassicApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iPodClassicApp.swift; sourceTree = "<group>"; };
 		06E5B68A6556EACB64528E07 /* ReaderFontTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderFontTests.swift; sourceTree = "<group>"; };
+		097409DEC2C374D24B9B2784 /* ShareExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ShareExtension.entitlements; sourceTree = "<group>"; };
 		0C9168F602DF28123A3C7389 /* RecorderModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecorderModel.swift; sourceTree = "<group>"; };
 		0F111ADEC20D007E2D55671F /* TrackActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackActivityAttributes.swift; sourceTree = "<group>"; };
 		0FBDC51C85014242F6A14F95 /* AlarmBeep.caf */ = {isa = PBXFileReference; path = AlarmBeep.caf; sourceTree = "<group>"; };
@@ -152,6 +160,7 @@
 		200C938E15034523126C2E9B /* AudiobookModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudiobookModel.swift; sourceTree = "<group>"; };
 		2252DE6110093E2FF64B7404 /* CRTOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CRTOverlay.swift; sourceTree = "<group>"; };
 		2252FD3DDEC10A47D988C6D3 /* iPodClassicTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = iPodClassicTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		27081838E807E470263C2CD9 /* ReaderDefaultsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderDefaultsTests.swift; sourceTree = "<group>"; };
 		2803B556B5B7050105E7CFB4 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		2FE4F74ACAB7D2FE7FB6BD26 /* TimerStopwatchModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimerStopwatchModels.swift; sourceTree = "<group>"; };
 		2FFA9E69DB00DC268067DD8B /* E2ETests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = E2ETests.swift; sourceTree = "<group>"; };
@@ -159,6 +168,7 @@
 		366D24A2D067433E923558F7 /* ExtrasScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtrasScreens.swift; sourceTree = "<group>"; };
 		38EC3AA5879EA27E592945C2 /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
 		3A54E7E9C330E86065492453 /* CoverFlowScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoverFlowScreen.swift; sourceTree = "<group>"; };
+		3B71A2C4A03DEA082D4F01EF /* PendingArticles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingArticles.swift; sourceTree = "<group>"; };
 		3CD94B70B82FB1804DC5AAD1 /* iPodClassic.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = iPodClassic.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		45DA368CF25B19FEF8CE837C /* NotesStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotesStore.swift; sourceTree = "<group>"; };
 		47CFD786881A4C8FC43D00DB /* iPodClassicWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iPodClassicWidgets.swift; sourceTree = "<group>"; };
@@ -170,6 +180,7 @@
 		4DF62CF32F140AD7C1A61F7C /* iPodClassicUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = iPodClassicUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		4EC998CD72BCE921ABFBE36B /* MusicService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicService.swift; sourceTree = "<group>"; };
 		4FD6F983D8634683EA800E8F /* RecordingsE2ETests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsE2ETests.swift; sourceTree = "<group>"; };
+		5230DE04CFDB45D57DE733E1 /* iPodClassicShare.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = iPodClassicShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		53777219020A6ED4B6227EC2 /* ClockStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClockStateTests.swift; sourceTree = "<group>"; };
 		56BA4CAA0AC9BF279FB702C7 /* SetupUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupUITests.swift; sourceTree = "<group>"; };
 		59116EF21FFA3688484F038F /* RecorderScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecorderScreens.swift; sourceTree = "<group>"; };
@@ -193,7 +204,9 @@
 		8EAC0590B8229DE23E30083F /* PlaybackSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackSessionTests.swift; sourceTree = "<group>"; };
 		90462DBBAE1970378F420CEE /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		930DFFDE7B5BAFC6023F6530 /* SetupScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupScreen.swift; sourceTree = "<group>"; };
+		96CF024FC8B5396990DA8FB2 /* ArticleIngest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArticleIngest.swift; sourceTree = "<group>"; };
 		9CC54D402F0138048777F665 /* ArticleExtractorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArticleExtractorTests.swift; sourceTree = "<group>"; };
+		9EDDBFE16A5EEBE0980B035F /* PendingArticlesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingArticlesTests.swift; sourceTree = "<group>"; };
 		A16CC36E7096FECFA8123BA8 /* TickSounds.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TickSounds.swift; sourceTree = "<group>"; };
 		A27AC5900221DBDC037A7BA4 /* ShortcutsIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutsIntegration.swift; sourceTree = "<group>"; };
 		A2D27AABC7BF76B6F5AEB616 /* ScreenView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenView.swift; sourceTree = "<group>"; };
@@ -210,6 +223,7 @@
 		C0750618AAB835116720B43A /* RecorderTrashTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecorderTrashTests.swift; sourceTree = "<group>"; };
 		C0A2022CFD4A2C6DB094F3C6 /* RecentActivityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecentActivityTests.swift; sourceTree = "<group>"; };
 		C23F5DF6E5C35750B9D76054 /* ReaderStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderStore.swift; sourceTree = "<group>"; };
+		C3B1CEE8678A0221A5BB3EA6 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 		C5B5BBFC8B70B52A68077DD9 /* ScreenRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenRouter.swift; sourceTree = "<group>"; };
 		C6461E37C6B4E93CC838424E /* WheelInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WheelInput.swift; sourceTree = "<group>"; };
 		C7F775252FC095655EE129D8 /* EpubContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EpubContainer.swift; sourceTree = "<group>"; };
@@ -290,6 +304,7 @@
 			children = (
 				D6FF7E771867E7BE0B289EE5 /* AppModel.swift */,
 				38EC3AA5879EA27E592945C2 /* AppSettings.swift */,
+				96CF024FC8B5396990DA8FB2 /* ArticleIngest.swift */,
 				E06640F863889753F8AADBCC /* CameraShortcut.swift */,
 				06464256EE519A5BD50EA73F /* iPodClassicApp.swift */,
 				CA0A6C1D9DB76AB97F4D6F24 /* LiveActivityManager.swift */,
@@ -359,6 +374,15 @@
 			path = Device;
 			sourceTree = "<group>";
 		};
+		714344059F123DA50ADE3D05 /* ShareExtension */ = {
+			isa = PBXGroup;
+			children = (
+				097409DEC2C374D24B9B2784 /* ShareExtension.entitlements */,
+				C3B1CEE8678A0221A5BB3EA6 /* ShareViewController.swift */,
+			);
+			path = ShareExtension;
+			sourceTree = "<group>";
+		};
 		73F203B71AC9E682E132909F /* UITests */ = {
 			isa = PBXGroup;
 			children = (
@@ -405,6 +429,7 @@
 		9C03FDF5D96BA36D2A47CA6A /* Shared */ = {
 			isa = PBXGroup;
 			children = (
+				3B71A2C4A03DEA082D4F01EF /* PendingArticles.swift */,
 				0F111ADEC20D007E2D55671F /* TrackActivityAttributes.swift */,
 			);
 			path = Shared;
@@ -415,6 +440,7 @@
 			children = (
 				04A5467E191243D32C7D81CD /* Resources */,
 				9C03FDF5D96BA36D2A47CA6A /* Shared */,
+				714344059F123DA50ADE3D05 /* ShareExtension */,
 				F085F35B1670587DB7F462C0 /* Sources */,
 				ED32E8449E10EA79CBB7EE2B /* Tests */,
 				4DE9726AB375877A79F9D1B3 /* Widgets */,
@@ -437,7 +463,9 @@
 				DDB9D303648B22CE1E54B4FC /* NotesScrollTests.swift */,
 				6C746E09FCFDA897EB495D22 /* NotesStoreTests.swift */,
 				6A06C23A4AB3B056577E9965 /* PDFReflowTests.swift */,
+				9EDDBFE16A5EEBE0980B035F /* PendingArticlesTests.swift */,
 				8EAC0590B8229DE23E30083F /* PlaybackSessionTests.swift */,
+				27081838E807E470263C2CD9 /* ReaderDefaultsTests.swift */,
 				06E5B68A6556EACB64528E07 /* ReaderFontTests.swift */,
 				C0A2022CFD4A2C6DB094F3C6 /* RecentActivityTests.swift */,
 				C0750618AAB835116720B43A /* RecorderTrashTests.swift */,
@@ -516,6 +544,7 @@
 			isa = PBXGroup;
 			children = (
 				3CD94B70B82FB1804DC5AAD1 /* iPodClassic.app */,
+				5230DE04CFDB45D57DE733E1 /* iPodClassicShare.appex */,
 				2252FD3DDEC10A47D988C6D3 /* iPodClassicTests.xctest */,
 				4DF62CF32F140AD7C1A61F7C /* iPodClassicUITests.xctest */,
 				CD6F565DF47F4CC5E35EA0A3 /* iPodClassicWidgets.appex */,
@@ -568,6 +597,23 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		031FB3BF54D9C614ABDAEB78 /* iPodClassicShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4C750C7C4E2FB9772D577B03 /* Build configuration list for PBXNativeTarget "iPodClassicShare" */;
+			buildPhases = (
+				9DF91E6AC6E4E3617A172B22 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = iPodClassicShare;
+			packageProductDependencies = (
+			);
+			productName = iPodClassicShare;
+			productReference = 5230DE04CFDB45D57DE733E1 /* iPodClassicShare.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		5D16D3A353808887BED0863D /* iPodClassicTests */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 395CB53842CD4A97A7B4B733 /* Build configuration list for PBXNativeTarget "iPodClassicTests" */;
@@ -598,7 +644,7 @@
 			buildRules = (
 			);
 			dependencies = (
-				AECAC51F949A76931E78AB51 /* PBXTargetDependency */,
+				D1CA659C18825A348F528F61 /* PBXTargetDependency */,
 			);
 			name = iPodClassic;
 			packageProductDependencies = (
@@ -652,6 +698,10 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1430;
 				TargetAttributes = {
+					031FB3BF54D9C614ABDAEB78 = {
+						DevelopmentTeam = 365U99GNTQ;
+						ProvisioningStyle = Automatic;
+					};
 					5D16D3A353808887BED0863D = {
 						DevelopmentTeam = 365U99GNTQ;
 						ProvisioningStyle = Automatic;
@@ -689,6 +739,7 @@
 			projectRoot = "";
 			targets = (
 				9A29DF893980B70CC4EABB5B /* iPodClassic */,
+				031FB3BF54D9C614ABDAEB78 /* iPodClassicShare */,
 				BF132D00C6E6D5765927A408 /* iPodClassicWidgets */,
 				5D16D3A353808887BED0863D /* iPodClassicTests */,
 				CEE6AE9F4BEB6E7AD6D19E4C /* iPodClassicUITests */,
@@ -720,6 +771,7 @@
 				84BE9FB1EF58F9433F774C38 /* AppModel.swift in Sources */,
 				24F45E26E21D677BC0E9E080 /* AppSettings.swift in Sources */,
 				D5C53EE55B0A32B20C285C92 /* ArticleExtractor.swift in Sources */,
+				F158E272C88AC49F5EE768F6 /* ArticleIngest.swift in Sources */,
 				58033FFEF60260FBB8E71E00 /* ArtworkView.swift in Sources */,
 				B733F817F5B3B9093CB866F2 /* AudiobookModel.swift in Sources */,
 				034B77ACC3835DB4B0D14E06 /* BinauralModel.swift in Sources */,
@@ -746,6 +798,7 @@
 				3F918DA5FAD2C48FFAD5F7C5 /* NotesStore.swift in Sources */,
 				5EC6D52A802E1514CAE174A1 /* NowPlayingScreen.swift in Sources */,
 				B97B52676E74A4029CEA2466 /* PDFReflow.swift in Sources */,
+				86FC0E548A97CBE9CEA61F7A /* PendingArticles.swift in Sources */,
 				FBFCC04B6C4BCA7FE19B3ECD /* PhotoLibraryModel.swift in Sources */,
 				56BE29D96A4FF46D3EBF2E5B /* PhotosScreens.swift in Sources */,
 				5C70116EEB5EB22C1D2B683F /* PlaybackSession.swift in Sources */,
@@ -790,6 +843,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		9DF91E6AC6E4E3617A172B22 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D381B6B53CFEA6006D108543 /* PendingArticles.swift in Sources */,
+				F0E1C1004BB2AD467D22B695 /* ShareViewController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		C31B4C2037E59325F16AC26E /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -806,7 +868,9 @@
 				8597481095F12B2C194F87FC /* NotesScrollTests.swift in Sources */,
 				A69F98C929E1AC2E0B869145 /* NotesStoreTests.swift in Sources */,
 				2448D01DF2C37F417EE051CB /* PDFReflowTests.swift in Sources */,
+				3AE50686D50A04F8BC2C6D2E /* PendingArticlesTests.swift in Sources */,
 				A5BBDA7AE0BB5444176F459E /* PlaybackSessionTests.swift in Sources */,
+				AFBB0F254C12628A627730EE /* ReaderDefaultsTests.swift in Sources */,
 				3745E1CB511E64BEE553FC6B /* ReaderFontTests.swift in Sources */,
 				8C543BEA33191DBCBCEFDAC9 /* RecentActivityTests.swift in Sources */,
 				CB0E82BEA7CF5210C27307B8 /* RecorderTrashTests.swift in Sources */,
@@ -820,6 +884,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				4E3285323149372BDB861DB0 /* PendingArticles.swift in Sources */,
 				CF75043444DF6D0ED71EE84F /* TrackActivityAttributes.swift in Sources */,
 				A9627673D222586D1FCEE6A5 /* TrackLiveActivityWidget.swift in Sources */,
 				AEBF95D90A2A55989C2F7BF4 /* iPodClassicWidgets.swift in Sources */,
@@ -839,10 +904,10 @@
 			target = 9A29DF893980B70CC4EABB5B /* iPodClassic */;
 			targetProxy = 6BC59B5FB470443B0B7A8379 /* PBXContainerItemProxy */;
 		};
-		AECAC51F949A76931E78AB51 /* PBXTargetDependency */ = {
+		D1CA659C18825A348F528F61 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
-			target = BF132D00C6E6D5765927A408 /* iPodClassicWidgets */;
-			targetProxy = 1B0308898AC177CE73D1F64D /* PBXContainerItemProxy */;
+			target = 031FB3BF54D9C614ABDAEB78 /* iPodClassicShare */;
+			targetProxy = 856A817CF30342E1118F5576 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -919,6 +984,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Support/iPodClassic.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				INFOPLIST_FILE = Resources/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
@@ -938,6 +1004,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Support/iPodClassic.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				INFOPLIST_FILE = Resources/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
@@ -949,6 +1016,19 @@
 				PRODUCT_NAME = iPodClassic;
 				SDKROOT = iphoneos;
 				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		83595FF963969ABF8A2239F8 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = ShareExtension/ShareExtension.entitlements;
+				INFOPLIST_FILE = ShareExtension/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.ipodclassic.app.share;
+				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
@@ -1068,6 +1148,19 @@
 			};
 			name = Debug;
 		};
+		F4EC70DA200AD5D8080CEC09 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = ShareExtension/ShareExtension.entitlements;
+				INFOPLIST_FILE = ShareExtension/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.ipodclassic.app.share;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
 		F66EB5F3564B8C87CCA725EA /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -1136,6 +1229,15 @@
 			buildConfigurations = (
 				F66EB5F3564B8C87CCA725EA /* Debug */,
 				C887287D0101BF87779FED42 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		4C750C7C4E2FB9772D577B03 /* Build configuration list for PBXNativeTarget "iPodClassicShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F4EC70DA200AD5D8080CEC09 /* Debug */,
+				83595FF963969ABF8A2239F8 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

@@ -415,7 +415,18 @@ final class ReadAloudVoiceStore {
             #if targetEnvironment(simulator)
             let units = PocketTtsComputeUnits.avoidNeuralEngine
             #else
-            let units = PocketTtsComputeUnits.default
+            // Never schedule a stage on the GPU: the E5 compiler segfaults
+            // building Pocket's GPU graphs on this A18/iOS 27.3 (4× SIGSEGV
+            // inside CoreML makeProgramWithMemoryLayout, 2026-11-20, after a
+            // reinstall evicted the warm compiled-model cache — the same
+            // A18 failure family as Chatterbox/MLX). ANE carries the
+            // transformer/flow stages, CPU carries mimi (its documented
+            // fastest home).
+            let units = PocketTtsComputeUnits(
+                conditioner: .cpuAndNeuralEngine,
+                flowLM: .cpuAndNeuralEngine,
+                flowDecoder: .cpuAndNeuralEngine,
+                mimiDecoder: .cpuOnly)
             #endif
             let manager = PocketTtsManager(
                 defaultVoice: "alba", language: .english, directory: Self.ttsRoot,

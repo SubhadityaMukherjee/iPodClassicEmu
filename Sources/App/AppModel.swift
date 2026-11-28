@@ -190,11 +190,23 @@ final class AppModel {
     /// RESET_DEFAULTS skips the one-time screens), then either AUTOPLAY's
     /// shuffle play or the paused restore of the last playback session.
     init() {
+        // Share extension: pull URLs parked by "Add to Reader" (the
+        // share-sheet action) into the Reader's Articles list.
+        Task { @MainActor in
+            await ArticleIngest.ingestPending(into: reader)
+        }
+
         // QA hook: READER_IMPORT imports a book from Documents before the
         // first frame (simulator checks against real EPUBs).
         if let name = ProcessInfo.processInfo.environment["READER_IMPORT"] {
             let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             _ = try? reader.addBook(from: docs.appendingPathComponent(name))
+        }
+
+        // QA hook: READER_SEED writes + registers a small generated book
+        // (UI tests / screenshots without a real EPUB file in Documents).
+        if ProcessInfo.processInfo.environment["READER_SEED"] == "1" {
+            reader.seedQABook()
         }
 
         // QA hook: QA_TRANSCRIBE downloads the Parakeet model if needed and

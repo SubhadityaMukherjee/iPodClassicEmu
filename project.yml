@@ -30,6 +30,11 @@ targets:
       - path: Resources
         excludes:
           - "Info.plist"
+    entitlements:
+      path: Support/iPodClassic.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.ipodclassic.app
     info:
       path: Resources/Info.plist
       properties:
@@ -62,10 +67,50 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         SUPPORTS_MACCATALYST: "NO"
     dependencies:
-      - target: iPodClassicWidgets
+      - target: iPodClassicShare
       - package: FluidAudio
         product: FluidAudio
         traits: []
+
+  iPodClassicShare:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: ShareExtension
+        excludes:
+          - "Info.plist"
+      - path: Shared/PendingArticles.swift
+    entitlements:
+      path: ShareExtension/ShareExtension.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.ipodclassic.app
+    info:
+      path: ShareExtension/Info.plist
+      properties:
+        CFBundleDisplayName: Add to Reader
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionActivationRule:
+            # Safari's share "Send As: Automatic/PDF/Web Archive" delivers
+            # page snapshots, not bare URLs — a URL-only rule hid the
+            # action from Safari entirely (2026-11-28). Accept the payload
+            # types hosts actually hand over; ShareViewController parses
+            # the URL out of web archives/text and parks PDFs as books.
+            NSExtensionActivationSupportsWebURLWithMaxCount: 1
+            NSExtensionActivationSupportsWebPageWithMaxCount: 1
+            NSExtensionActivationSupportsTextWithMaxCount: 1
+            NSExtensionActivationSupportsFileWithMaxCount: 1
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ipodclassic.app.share
+        TARGETED_DEVICE_FAMILY: "1"
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
 
   iPodClassicWidgets:
     type: app-extension

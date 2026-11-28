@@ -55,6 +55,8 @@ struct NowPlayingScreen: View {
                 // classic Now Playing layout.
                 Spacer(minLength: 0)
 
+                statusRow
+
                 infoRow
                     .padding(.horizontal, 8)
 
@@ -95,6 +97,27 @@ struct NowPlayingScreen: View {
     }
 
     // MARK: Layout
+
+    /// Shuffle/repeat glyphs, top-right like the classic Now Playing
+    /// status area. Fixed height so the row never reflows the layout
+    /// when the flags turn on/off mid-song; hidden glyphs take no space.
+    private var statusRow: some View {
+        HStack(spacing: 6) {
+            Spacer()
+            if settings.shuffle {
+                Image(systemName: "shuffle")
+            }
+            switch min(max(settings.repeatMode, 0), 2) {
+            case 1: Image(systemName: "repeat")
+            case 2: Image(systemName: "repeat.1")
+            default: EmptyView()
+            }
+        }
+        .font(Theme.font(11, .semibold))
+        .foregroundStyle(Theme.inkDim)
+        .padding(.horizontal, 12)
+        .frame(height: 14)
+    }
 
     /// Artwork left, track text right — the text column marquees the title
     /// when it overflows.
@@ -278,9 +301,19 @@ struct NowPlayingScreen: View {
 
     // MARK: Song options
 
+    /// Display strings for the Off/All/One repeat modes (same labels as
+    /// Settings → Playback).
+    private static let repeatLabels = ["Off", "All", "One"]
+
     /// Song Options rows; the Up Next title carries the live queue count.
+    /// Shuffle/Repeat act on the CURRENT queue (center toggles/cycles,
+    /// applied live — no re-queue needed).
     private var optionItems: [MenuItem] {
         [
+            MenuItem(id: "shuffle", title: "Shuffle",
+                     detail: settings.shuffle ? "On" : "Off", showsChevron: false),
+            MenuItem(id: "repeat", title: "Repeat",
+                     detail: Self.repeatLabels[min(max(settings.repeatMode, 0), 2)], showsChevron: false),
             MenuItem(id: "playlist", title: "Add to Playlist"),
             MenuItem(id: "queue", title: "Up Next (\(player.upNext.count))"),
             MenuItem(id: "artist", title: "Go to Artist"),
@@ -443,6 +476,15 @@ struct NowPlayingScreen: View {
                     }
                 } else {
                     switch optionItems[min(menuSelection, optionItems.count - 1)].id {
+                    case "shuffle":
+                        // Read the label BEFORE the flip (settings is the
+                        // source of truth once setShuffle runs).
+                        let turningOn = !settings.shuffle
+                        player.setShuffle(turningOn)
+                        showToast(turningOn ? "Shuffle On" : "Shuffle Off")
+                    case "repeat":
+                        player.cycleRepeat()
+                        showToast("Repeat \(Self.repeatLabels[min(max(settings.repeatMode, 0), 2)])")
                     case "playlist": showPlaylistPicker()
                     case "queue":
                         queueSelection = 0

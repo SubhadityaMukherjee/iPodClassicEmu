@@ -76,6 +76,82 @@ final class E2ETests: XCTestCase {
     }
 
     @MainActor
+    func testReaderBackToPageRestoresPosition() throws {
+        // READER_SEED writes + registers a 3-chapter book so this test
+        // needs no file in the app container.
+        let app = launch(start: "readerBooks", extra: ["READER_SEED": "1"])
+        let wheelEl = wheel(app)
+
+        /// The tiny "cur/total" page readout right of the progress bar.
+        /// (The readout Text carries the "pageReadout" identifier.)
+        func readout() -> String {
+            let q = app.staticTexts["pageReadout"]
+            return q.exists ? q.label : ""
+        }
+
+        /// Polls until the readout settles (two identical non-empty reads)
+        /// — it trails wheel input by ~0.3 s.
+        func settledReadout() -> String {
+            var last = ""
+            for _ in 0..<12 {
+                Thread.sleep(forTimeInterval: 0.5)
+                let current = readout()
+                if !current.isEmpty && current == last { return current }
+                last = current
+            }
+            return last
+        }
+
+        // "Add from Files" is row 0; the seeded book is row 1 — one tick
+        // down, then open it.
+        XCTAssertTrue(app.staticTexts["QA Seed Book"].waitForExistence(timeout: 5),
+                      "seeded book row missing from the Books list")
+        tick(wheelEl)
+        wheelCenterTap(wheelEl)
+
+        // Wait for the WEB VIEW (not just the readout — BookScreen renders
+        // the readout from estimates before the chapter has loaded, and
+        // ticks fired before load are no-ops).
+        let firstPara = app.staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH 'Chapter 1 seed paragraph 0'")).firstMatch
+        XCTAssertTrue(firstPara.waitForExistence(timeout: 10),
+                      "chapter text never rendered")
+
+        // Two wheel ticks forward (fresh books are 1 page/tick). Ticks
+        // are READING: they set the Back-to-Page anchor. Whatever page
+        // they land on becomes the expected restore point.
+        tick(wheelEl)
+        Thread.sleep(forTimeInterval: 0.45)
+        tick(wheelEl)
+        let beforeJump = settledReadout()
+        XCTAssertFalse(beforeJump.isEmpty, "readout never rendered")
+        XCTAssertFalse(beforeJump.hasPrefix("1/"), "ticks never left page 1 (got \(beforeJump))")
+
+        // Mis-tap NEXT once: chapter 2. Jumps never touch the anchor.
+        wheelEl.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .withOffset(CGVector(dx: 100, dy: 0)).tap()
+        let afterJump = settledReadout()
+        XCTAssertNotEqual(afterJump, beforeJump, "NEXT did not leave chapter 1")
+
+        // Hold center → Book Settings; "Back to Page" leads the panel.
+        wheelEl.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 1.0)
+        XCTAssertTrue(app.staticTexts["Back to Page"].waitForExistence(timeout: 4),
+                      "Back to Page row missing from Book Settings")
+
+        // Center on it: back to the exact pre-jump page, panel closed.
+        // (Wait out the "Back to Page" toast — ~1.7 s — before checking
+        // that the ROW is gone, or the toast text matches the query.)
+        wheelCenterTap(wheelEl)
+        let restored = settledReadout()
+        Thread.sleep(forTimeInterval: 2.0)
+        XCTAssertFalse(app.staticTexts["Back to Page"].exists,
+                       "settings panel should be closed after the jump back")
+        XCTAssertEqual(restored, beforeJump,
+                       "Back to Page did not restore the reading position (got \(restored), wanted \(beforeJump))")
+    }
+
+    @MainActor
     func testHomeShowsRecentsSection() throws {
         let app = XCUIApplication()
         app.launchEnvironment["RESET_DEFAULTS"] = "1"
@@ -83,12 +159,15 @@ final class E2ETests: XCTestCase {
         app.launch()
         let wheelEl = wheel(app)
         // Recents rows sit below the standard home rows — scroll to them.
-        // 11 ticks lands on the QA Book row; the binaural row is the next
-        // one and only renders once selected (the menu shows a window).
+        // 11 ticks lands on the QA Book row; the article row follows, then
+        // the binaural row (only rendered once selected — the menu shows
+        // a window).
         for _ in 0..<11 { tick(wheelEl) }
         XCTAssertTrue(app.staticTexts["Recents"].waitForExistence(timeout: 3),
                       "Recents header missing on home")
         XCTAssertTrue(app.staticTexts["QA Book"].exists, "recent book row missing")
+        tick(wheelEl)
+        XCTAssertTrue(app.staticTexts["QA Article"].exists, "recent article row missing")
         tick(wheelEl)
         XCTAssertTrue(app.staticTexts["QA Binaural"].exists, "recent binaural row missing")
     }

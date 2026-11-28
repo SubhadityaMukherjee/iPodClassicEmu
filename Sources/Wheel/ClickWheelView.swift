@@ -65,31 +65,51 @@ private struct WheelFace: View {
     var body: some View {
         let t = settings.theme
         ZStack {
-            Circle()
-                .fill(
-                    RadialGradient(
-                        colors: [Theme.wheelEdge(t), Theme.wheelFace(t), Theme.wheelFace(t), Theme.wheelEdge(t).opacity(0.9)],
-                        center: .center, startRadius: 0, endRadius: 500
+            GeometryReader { g in
+                // Gradient spans the REAL wheel radius (a fixed large
+                // endRadius never reaches the outer stops at the visible
+                // rim). The outer band (0.80 → 1.0) darkens the face into
+                // the body — the "shadow" is a gradient, not a line.
+                let r = min(g.size.width, g.size.height) / 2
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            stops: [
+                                .init(color: Theme.wheelEdge(t), location: 0),
+                                .init(color: Theme.wheelFace(t), location: 0.45),
+                                .init(color: Theme.wheelFace(t), location: 0.80),
+                                .init(color: Theme.wheelEdgeShade(t, 0.55), location: 0.93),
+                                .init(color: Theme.wheelEdgeShade(t, 1.0), location: 1.0),
+                            ],
+                            center: .center, startRadius: 0, endRadius: r
+                        )
                     )
-                )
-                .overlay(Circle().stroke(Color.white.opacity(0.05), lineWidth: 0.8))
-                .shadow(color: .black.opacity(0.6), radius: 6, x: 0, y: 3)
-                // Subtle inset rim, echoing the recessed LCD: a dark edge
-                // ring, strongest at the top, seated just inside the rim.
-                .overlay(
-                    ZStack {
-                        LinearGradient(colors: [.black.opacity(0.28), .clear],
-                                       startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.32))
-                        LinearGradient(colors: [.black.opacity(0.16), .clear],
-                                       startPoint: .bottom, endPoint: UnitPoint(x: 0.5, y: 0.9))
-                        LinearGradient(colors: [.black.opacity(0.11), .clear],
-                                       startPoint: .leading, endPoint: UnitPoint(x: 0.08, y: 0.5))
-                        LinearGradient(colors: [.black.opacity(0.11), .clear],
-                                       startPoint: .trailing, endPoint: UnitPoint(x: 0.92, y: 0.5))
-                    }
-                    .mask(Circle().strokeBorder(lineWidth: 9))
-                    .allowsHitTesting(false)
-                )
+                    // Drop shadow in three layers — a gradient falloff
+                    // rather than one tight dark ring (a single
+                    // small-radius shadow reads as a solid line at the
+                    // wheel/body seam). Visible on the silver body; on the
+                    // black body the rim falloff above carries the seam.
+                    .shadow(color: .black.opacity(0.22), radius: 2.5, x: 0, y: 2)
+                    .shadow(color: .black.opacity(0.12), radius: 7, x: 0, y: 4)
+                    .shadow(color: .black.opacity(0.06), radius: 14, x: 0, y: 6)
+                    // Subtle inset rim, echoing the recessed LCD: a dark
+                    // edge ring, strongest at the top, seated just inside
+                    // the rim.
+                    .overlay(
+                        ZStack {
+                            LinearGradient(colors: [.black.opacity(0.28), .clear],
+                                           startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.32))
+                            LinearGradient(colors: [.black.opacity(0.16), .clear],
+                                           startPoint: .bottom, endPoint: UnitPoint(x: 0.5, y: 0.9))
+                            LinearGradient(colors: [.black.opacity(0.11), .clear],
+                                           startPoint: .leading, endPoint: UnitPoint(x: 0.08, y: 0.5))
+                            LinearGradient(colors: [.black.opacity(0.11), .clear],
+                                           startPoint: .trailing, endPoint: UnitPoint(x: 0.92, y: 0.5))
+                        }
+                        .mask(Circle().strokeBorder(lineWidth: 9))
+                        .allowsHitTesting(false)
+                    )
+            }
 
             GeometryReader { geo in
                 let d = min(geo.size.width, geo.size.height)
