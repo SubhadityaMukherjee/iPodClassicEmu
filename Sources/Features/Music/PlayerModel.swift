@@ -89,6 +89,26 @@ final class PlayerModel {
         player.state.shuffleMode = s.shuffle ? .songs : .off
     }
 
+    /// Enables or disables shuffle for the CURRENT queue (Now Playing →
+    /// Song Options). Persists the choice so later queues start shuffled
+    /// too, and applies it to the live player immediately — MusicKit
+    /// reshuffles the queue's remaining entries in place.
+    /// - Parameter on: True to shuffle the queue.
+    func setShuffle(_ on: Bool) {
+        AppSettings.shared.shuffle = on
+        applyPlaybackSettings()
+    }
+
+    /// Cycles repeat Off → All → One → Off for the CURRENT queue (Now
+    /// Playing → Song Options). Persists the choice and applies it to the
+    /// live player immediately, so the running queue starts repeating
+    /// without being re-queued.
+    func cycleRepeat() {
+        let s = AppSettings.shared
+        s.repeatMode = (s.repeatMode + 1) % 3
+        applyPlaybackSettings()
+    }
+
     /// Shuffles `songs` and plays from the shuffled first track.
     func shufflePlay(_ songs: [Song]) {
         let shuffled = songs.shuffled()
