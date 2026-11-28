@@ -272,7 +272,7 @@ final class E2ETests: XCTestCase {
     }
 
     @MainActor
-    func testRecentsRecordingRowStartsRecording() throws {
+    func testRecentsRecordingRowRespectsVoiceModelGate() throws {
         let app = launchSeeded()
         let wheelEl = wheel(app)
 
@@ -300,17 +300,21 @@ final class E2ETests: XCTestCase {
         wheelCenterTap(wheelEl)
         app.tap() // lets XCUI evaluate the interruption monitor
 
-        XCTAssertTrue(app.staticTexts["Voice Memos"].waitForExistence(timeout: 3),
-                      "Voice Memos did not open from the Recents recording row")
-        XCTAssertTrue(app.staticTexts["RECORDING"].waitForExistence(timeout: 5),
-                      "Recents recording row did not start a capture")
-
-        // Stop & Save (row 1) so no capture survives the test — a lingering
-        // audio session poisons the next test's app launch.
-        tick(wheelEl)
-        wheelCenterTap(wheelEl)
-        XCTAssertTrue(app.staticTexts["Record"].waitForExistence(timeout: 3),
-                      "Stop & Save did not return the recorder to idle")
+        if app.staticTexts["RECORDING"].waitForExistence(timeout: 5) {
+            // ASR models cached on this machine: the row jumped into Voice
+            // Memos and started a capture. Stop & Save (row 1) so no capture
+            // survives the test — a lingering audio session poisons the
+            // next test's app launch.
+            tick(wheelEl)
+            wheelCenterTap(wheelEl)
+            XCTAssertTrue(app.staticTexts["Record"].waitForExistence(timeout: 3),
+                          "Stop & Save did not end the capture")
+        } else {
+            // Model-less install (setup download skipped): the gate must
+            // refuse the jump — stay on home, never start a capture.
+            XCTAssertTrue(app.staticTexts["Recents"].exists,
+                          "gated recording row must stay on home")
+        }
     }
 
     @MainActor

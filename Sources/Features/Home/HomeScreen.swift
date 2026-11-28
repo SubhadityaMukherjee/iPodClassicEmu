@@ -17,11 +17,17 @@ struct HomeScreen: View {
     /// the clock row's subtitle re-derives the timer duration from
     /// `model.timer`, the same values the timer screen's Start row uses.
     private var items: [MenuItem] {
+        // Voice Memos needs the transcription model (~600 MB, downloaded in
+        // Setup). Without it the row greys out and its activation refuses —
+        // the downloadState read registers the @Observable dependency so
+        // the row un-greys live when a download completes.
+        let asrReady = TranscriptionManager.hasCachedModels()
+        _ = TranscriptionManager.shared.downloadState
         var list: [MenuItem] = [
             MenuItem(id: "music", title: "Music"),
             MenuItem(id: "photos", title: "Photos"),
             MenuItem(id: "camera", title: "Camera"),
-            MenuItem(id: "memos", title: "Voice Memos"),
+            MenuItem(id: "memos", title: "Voice Memos", isDisabled: !asrReady),
             MenuItem(id: "notes", title: "Notes"),
             MenuItem(id: "reader", title: "Reader"),
             MenuItem(id: "extras", title: "Extras"),
@@ -70,6 +76,31 @@ struct HomeScreen: View {
             preview
         }
         .onWheel { handle($0) }
+        .overlay(alignment: .bottom) {
+            if !toast.isEmpty {
+                Text(toast)
+                    .font(Theme.font(11, .medium))
+                    .foregroundStyle(Theme.ink)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Theme.paper))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.inkDim.opacity(0.5), lineWidth: 0.7))
+                    .padding(.bottom, 6)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: toast)
+    }
+
+    /// Transient greyed-row refusal message; fades after two seconds.
+    @State private var toast = ""
+
+    /// Shows a transient toast (greyed-row refusals explain why).
+    private func showToast(_ text: String) {
+        withAnimation(.easeOut(duration: 0.2)) { toast = text }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+            withAnimation(.easeIn(duration: 0.3)) { toast = "" }
+        }
     }
 
     /// Wheel input for the root screen: ticks move the selection (honoring
@@ -101,7 +132,15 @@ struct HomeScreen: View {
         case "music": model.push(.music)
         case "photos": model.push(.photos)
         case "camera": model.push(.camera)
-        case "memos": model.push(.recorder)
+        case "memos":
+            // Greyed out without the transcription model (skipped in
+            // Setup) — refuse with an explanation.
+            guard TranscriptionManager.hasCachedModels() else {
+                WheelHaptics.shared.buttonPress(strength: 0.3)
+                showToast("Voice model not downloaded — run Setup to enable")
+                return
+            }
+            model.push(.recorder)
         case "notes": model.push(.notes)
         case "reader": model.push(.reader)
         case "extras": model.push(.extras)
@@ -159,6 +198,11 @@ struct HomeScreen: View {
         case "recents.recording":
             // Resume the recorder activity: open Voice Memos and start a
             // new capture (silently skipped when mic access is missing).
+            guard TranscriptionManager.hasCachedModels() else {
+                WheelHaptics.shared.buttonPress(strength: 0.3)
+                showToast("Voice model not downloaded — run Setup to enable")
+                return
+            }
             model.push(.recorder)
             model.recorder.start()
         case "recents.clock":

@@ -918,11 +918,14 @@ struct BookScreen: View {
     // MARK: Panels
 
     /// One adjustable book setting: title, possible values, current index.
+    /// `disabled` greys the row (Read Aloud without a downloaded voice) —
+    /// the activation path refuses it.
     private struct BookSetting: Identifiable {
         let id: String
         let title: String
         let values: [String]
         var index: Int
+        var disabled: Bool = false
     }
 
     /// Selectable body sizes (px) for the Font Size setting row.
@@ -940,7 +943,13 @@ struct BookScreen: View {
         ]
         // Read Aloud is the top row in both branches; while an audiobook
         // is active the panel switches to the audiobook rows entirely.
-        let readAloud = BookSetting(id: "tts", title: "Read Aloud", values: ["Off"], index: 0)
+        // Greyed when the selected engine has no downloaded voice (skipped
+        // in Setup) — activation refuses; download it in Settings → Read
+        // Aloud. The state read registers the @Observable dependency so
+        // the row un-greys live when a download completes.
+        let ttsReady = ReadAloudVoiceStore.hasCachedModel()
+        _ = ReadAloudVoiceStore.shared.state
+        let readAloud = BookSetting(id: "tts", title: "Read Aloud", values: ["Off"], index: 0, disabled: !ttsReady)
         if book.kind == .pdf {
             var rows = backRow + [readAloud]
                 + [BookSetting(id: "view", title: "View", values: ["Continuous", "One Page", "Reflowed"],
@@ -986,7 +995,7 @@ struct BookScreen: View {
             return bookSettings.map { setting in
                 MenuItem(id: setting.id, title: setting.title,
                          detail: setting.values.indices.contains(setting.index) ? setting.values[setting.index] : "",
-                         showsChevron: false)
+                         showsChevron: false, isDisabled: setting.disabled)
             }
         }
         if isPDFOriginal {
@@ -1105,7 +1114,13 @@ struct BookScreen: View {
             restoreLastReading()
             return
         case "tts":
-            // Not a cycle: activates read-aloud from the settings row.
+            // Not a cycle: activates read-aloud from the settings row —
+            // refused when the selected engine's voice was never
+            // downloaded (greyed row; download in Settings → Read Aloud).
+            guard ReadAloudVoiceStore.hasCachedModel() else {
+                showToast("No voice — download in Settings → Read Aloud")
+                return
+            }
             startReadAloud()
             return
         case "ttsState":

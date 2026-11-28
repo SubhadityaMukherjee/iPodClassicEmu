@@ -17,6 +17,9 @@ struct MenuItem: Identifiable, Equatable {
     var showsChevron: Bool = true
     /// Action rows (Play All, Shuffle All, Sort By) sit on a grey band.
     var isActionRow: Bool = false
+    /// Greyed-out row: rendered dimmed; activation is the handler's job
+    /// to refuse (e.g. Voice Memos with no voice model downloaded).
+    var isDisabled: Bool = false
 
     /// Memberwise initializer with iPod defaults (chevron shown, plain row).
     ///
@@ -28,7 +31,8 @@ struct MenuItem: Identifiable, Equatable {
     ///   - symbol: Optional trailing SF Symbol replacing the chevron.
     ///   - showsChevron: Whether the ">" chevron is drawn.
     ///   - isActionRow: Whether the row sits on a grey action band.
-    init(id: String, title: String, subtitle: String? = nil, detail: String? = nil, symbol: String? = nil, showsChevron: Bool = true, isActionRow: Bool = false) {
+    ///   - isDisabled: Whether the row is greyed out and inert.
+    init(id: String, title: String, subtitle: String? = nil, detail: String? = nil, symbol: String? = nil, showsChevron: Bool = true, isActionRow: Bool = false, isDisabled: Bool = false) {
         self.id = id
         self.title = title
         self.subtitle = subtitle
@@ -36,6 +40,7 @@ struct MenuItem: Identifiable, Equatable {
         self.symbol = symbol
         self.showsChevron = showsChevron
         self.isActionRow = isActionRow
+        self.isDisabled = isDisabled
     }
 
     /// Compares every field, not just `id`, so a row whose detail/symbol text
@@ -47,7 +52,7 @@ struct MenuItem: Identifiable, Equatable {
     static func == (lhs: MenuItem, rhs: MenuItem) -> Bool {
         lhs.id == rhs.id && lhs.title == rhs.title && lhs.subtitle == rhs.subtitle
             && lhs.detail == rhs.detail && lhs.symbol == rhs.symbol && lhs.showsChevron == rhs.showsChevron
-            && lhs.isActionRow == rhs.isActionRow
+            && lhs.isActionRow == rhs.isActionRow && lhs.isDisabled == rhs.isDisabled
     }
 }
 
@@ -283,6 +288,10 @@ struct MenuRow: View {
             }
         }
         .foregroundStyle(selected ? Color.white : Theme.ink)
+        // Greyed-out rows: content dimmed regardless of selection — the
+        // selection band still moves onto them (indices can't skip) but
+        // activation handlers refuse them.
+        .opacity(item.isDisabled ? 0.38 : 1)
         .background {
             ZStack {
                 if item.isActionRow {
