@@ -50,6 +50,7 @@
 		7329DE1397D725EDB894E00A /* TourScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEAA91BB4F824B867C611B9E /* TourScreen.swift */; };
 		73FA6EAAFE03B6950EF38587 /* FluidAudio in Frameworks */ = {isa = PBXBuildFile; productRef = 9FA83B1241C42CB2EE7E1529 /* FluidAudio */; };
 		76187580325716ED93B3330B /* iPodClassicShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5230DE04CFDB45D57DE733E1 /* iPodClassicShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		7B50BFDA85F41723706F0125 /* iPodClassicWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = CD6F565DF47F4CC5E35EA0A3 /* iPodClassicWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		7F8ADF4FC8E0E7C16628F2EA /* CameraModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9362F34A0BC5DC660638C04 /* CameraModel.swift */; };
 		82178975957CBC3C2277CBC0 /* CRTOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2252DE6110093E2FF64B7404 /* CRTOverlay.swift */; };
 		84BE9FB1EF58F9433F774C38 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6FF7E771867E7BE0B289EE5 /* AppModel.swift */; };
@@ -110,6 +111,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		1B0308898AC177CE73D1F64D /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 71574A89CE8CF4AB0F83A735 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = BF132D00C6E6D5765927A408;
+			remoteInfo = iPodClassicWidgets;
+		};
 		6BC59B5FB470443B0B7A8379 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 71574A89CE8CF4AB0F83A735 /* Project object */;
@@ -141,6 +149,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				76187580325716ED93B3330B /* iPodClassicShare.appex in Embed Foundation Extensions */,
+				7B50BFDA85F41723706F0125 /* iPodClassicWidgets.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -645,6 +654,7 @@
 			);
 			dependencies = (
 				D1CA659C18825A348F528F61 /* PBXTargetDependency */,
+				AECAC51F949A76931E78AB51 /* PBXTargetDependency */,
 			);
 			name = iPodClassic;
 			packageProductDependencies = (
@@ -903,6 +913,11 @@
 			isa = PBXTargetDependency;
 			target = 9A29DF893980B70CC4EABB5B /* iPodClassic */;
 			targetProxy = 6BC59B5FB470443B0B7A8379 /* PBXContainerItemProxy */;
+		};
+		AECAC51F949A76931E78AB51 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = BF132D00C6E6D5765927A408 /* iPodClassicWidgets */;
+			targetProxy = 1B0308898AC177CE73D1F64D /* PBXContainerItemProxy */;
 		};
 		D1CA659C18825A348F528F61 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;

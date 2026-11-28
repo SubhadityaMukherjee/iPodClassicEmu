@@ -3,16 +3,6 @@ import SwiftUI
 import Combine
 import os
 
-/// Unified-log tap (os category "wheel") for input and scheduling
-/// diagnostics — a single stream that can be filtered in Console or
-/// `log stream` while debugging.
-enum WheelEventLog {
-    /// The shared logger everything here writes through.
-    static let logger = Logger(subsystem: "com.ipodclassic.app", category: "wheel")
-    /// Logs one diagnostic line as a public notice (not privacy-redacted).
-    static func log(_ message: String) { logger.notice("\(message, privacy: .public)") }
-}
-
 /// A single click-wheel input. The wheel view produces these; the active
 /// screen on the navigation stack consumes them.
 enum ControlEvent: Equatable {

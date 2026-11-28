@@ -68,8 +68,10 @@ private struct WheelFace: View {
             GeometryReader { g in
                 // Gradient spans the REAL wheel radius (a fixed large
                 // endRadius never reaches the outer stops at the visible
-                // rim). The outer band (0.80 → 1.0) darkens the face into
-                // the body — the "shadow" is a gradient, not a line.
+                // rim). The INNER shadow band (0.88 → 1.0) darkens just
+                // inside the rim — the outer circle itself stays a solid,
+                // defined edge (user correction 2026-11-28: the earlier
+                // full melt to body color read as "fully blurry").
                 let r = min(g.size.width, g.size.height) / 2
                 Circle()
                     .fill(
@@ -77,21 +79,20 @@ private struct WheelFace: View {
                             stops: [
                                 .init(color: Theme.wheelEdge(t), location: 0),
                                 .init(color: Theme.wheelFace(t), location: 0.45),
-                                .init(color: Theme.wheelFace(t), location: 0.80),
-                                .init(color: Theme.wheelEdgeShade(t, 0.55), location: 0.93),
+                                .init(color: Theme.wheelFace(t), location: 0.86),
+                                .init(color: Theme.wheelEdgeShade(t, 0.6), location: 0.965),
                                 .init(color: Theme.wheelEdgeShade(t, 1.0), location: 1.0),
                             ],
                             center: .center, startRadius: 0, endRadius: r
                         )
                     )
-                    // Drop shadow in three layers — a gradient falloff
-                    // rather than one tight dark ring (a single
-                    // small-radius shadow reads as a solid line at the
-                    // wheel/body seam). Visible on the silver body; on the
-                    // black body the rim falloff above carries the seam.
-                    .shadow(color: .black.opacity(0.22), radius: 2.5, x: 0, y: 2)
-                    .shadow(color: .black.opacity(0.12), radius: 7, x: 0, y: 4)
-                    .shadow(color: .black.opacity(0.06), radius: 14, x: 0, y: 6)
+                    // Depth without blur: one tight contact shadow and one
+                    // soft one (the earlier 14pt layer read as smear).
+                    .shadow(color: .black.opacity(0.30), radius: 2, x: 0, y: 1.5)
+                    .shadow(color: .black.opacity(0.14), radius: 6, x: 0, y: 3)
+                    // SOLID rim edge: the crisp outer circle (user request
+                    // 2026-11-28), sitting on top of the inner-shadow band.
+                    .overlay(Circle().strokeBorder(Theme.wheelRim(t), lineWidth: 1.25))
                     // Subtle inset rim, echoing the recessed LCD: a dark
                     // edge ring, strongest at the top, seated just inside
                     // the rim.

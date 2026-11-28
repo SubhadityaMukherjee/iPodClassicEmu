@@ -96,9 +96,25 @@ enum Theme {
     ///   - theme: 0 = classic black, 1 = silver.
     ///   - level: 0 = face color, 1 = fully melted into the body.
     /// - Returns: The interpolated edge shade.
+    /// Inner-rim shade for the wheel face gradient — darkens the band just
+    /// INSIDE the rim (the recessed-seat inner shadow). Deliberately stops
+    /// well short of the body color: the outer circle itself stays a solid,
+    /// defined edge (user correction 2026-11-28 — the full melt read as
+    /// "fully blurry").
+    /// - Parameters:
+    ///   - theme: 0 = classic black, 1 = silver.
+    ///   - level: 0 = face tone, 1 = deepest inner-shade tone.
+    /// - Returns: The blended shade color.
     static func wheelEdgeShade(_ theme: Int, _ level: Double) -> Color {
-        theme == 1 ? Color(white: 0.66 - 0.32 * level)   // 0.66 → 0.34
-                   : Color(white: 0.175 - 0.16 * level)  // 0.175 → 0.015 ≈ body black
+        theme == 1 ? Color(white: 0.66 - 0.20 * level)   // 0.66 → 0.46
+                   : Color(white: 0.175 - 0.10 * level)  // 0.175 → 0.075
+    }
+    /// Solid rim-edge color — the crisp outer circle line of the wheel.
+    /// - Parameter theme: 0 = classic black, 1 = silver.
+    /// - Returns: The rim stroke color (slightly lighter than the body so
+    ///   the edge reads on black; a mid grey on silver).
+    static func wheelRim(_ theme: Int) -> Color {
+        theme == 1 ? Color(white: 0.42) : Color(white: 0.055)
     }
     /// Wheel label-glyph color for a theme.
     ///

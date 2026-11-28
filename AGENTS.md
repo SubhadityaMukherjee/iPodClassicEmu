@@ -39,7 +39,7 @@ There is no linter; keep style consistent with surrounding code. Swift 5, iOS 18
 
 ## Sounds & resources
 
-- `Resources/Sounds/*.caf` — Tick/TickSoft/RubberBand/AlarmBeep/AlarmTone; regenerate via python wave + `afconvert -f caff -d LEI16@44100 -c 1`. Notification sounds must stay < 30 s (timer notification uses AlarmBeep; the ringer tone loop uses AlarmTone).
+- `Resources/Sounds/*.caf` — Tick/TickSoft/RubberBand/AlarmBeep/AlarmTone; regenerate via python wave + `afconvert -f caff -d LEI16@44100 -c 1`. AlarmBeep/AlarmTone are RE-ENCODED from that PCM (2026-11-28 size pass): AlarmBeep → IMA4 (documented notification format; UNNotificationSound needs it since it plays through the system), AlarmTone → ALAC (bit-exact, plays only in-app via AVAudioPlayer). Keep re-encodes if regenerating. Notification sounds must stay < 30 s (timer notification uses AlarmBeep; the ringer tone loop uses AlarmTone).
 - `scripts/make_icon.swift` — regenerates the AppIcon PNG.
 - Info.plist keys (Music, Camera, Mic, Photos, background audio) are generated from `project.yml`.
 

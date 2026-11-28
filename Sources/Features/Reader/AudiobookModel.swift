@@ -36,16 +36,6 @@ struct AudiobookPageProvider {
     var language: @MainActor () async -> String
 }
 
-/// Outcome of playing one buffer.
-enum AudiobookPlayOutcome {
-    /// Buffer played to the end.
-    case finished
-    /// Interrupted by a reader seek (wheel/scroll) — re-sync and continue.
-    case seeked
-    /// Interrupted by stop — leave the loop.
-    case stopped
-}
-
 /// Contract for the audio backend so tests can drive the state machine
 /// without an AVAudioEngine.
 @MainActor

@@ -68,6 +68,7 @@ targets:
         SUPPORTS_MACCATALYST: "NO"
     dependencies:
       - target: iPodClassicShare
+      - target: iPodClassicWidgets
       - package: FluidAudio
         product: FluidAudio
         traits: []

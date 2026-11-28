@@ -17,10 +17,6 @@ struct DeviceView: View {
             let w = geo.size.width
             let h = geo.size.height
             let wheelSize = w * 0.66
-            // Wheel-seat halo geometry: the gradient circle behind the
-            // wheel (radius = wheel radius + 18 padding).
-            let wheelR = wheelSize / 2
-            let haloR = wheelR + 18
             // Space left in the body below the LCD (hold switch 24 + screen
             // top padding 2 + screen height).
             let free = max(0, h - (h * 0.016 + 26 + w * 0.955 * 0.75 + wheelSize))
@@ -68,26 +64,10 @@ struct DeviceView: View {
 
                     ClickWheelView()
                         .frame(width: wheelSize, height: wheelSize)
-                        // Ambient seat for the wheel: a gradient halo,
-                        // strongest right at the wheel's edge and fading
-                        // smoothly into the body — a single tight shadow
-                        // read as a solid dark ring where wheel meets body.
-                        .background(
-                            Circle()
-                                .fill(
-                                    RadialGradient(
-                                        stops: [
-                                            .init(color: .clear, location: 0.0),
-                                            .init(color: .black.opacity(0.30), location: wheelR / haloR),
-                                            .init(color: .black.opacity(0.12), location: (wheelR + 8) / haloR),
-                                            .init(color: .clear, location: 1.0),
-                                        ],
-                                        center: .center, startRadius: 0, endRadius: haloR
-                                    )
-                                )
-                                .padding(-18)
-                                .offset(y: 2)
-                        )
+                    // No halo behind the wheel: the wheel's own solid rim
+                    // edge + tight contact shadows define the seat (user
+                    // correction 2026-11-28 — the outer gradient halo read
+                    // as blur around the whole wheel).
 
                     Spacer(minLength: 0)
                         .frame(height: free * 0.45)
