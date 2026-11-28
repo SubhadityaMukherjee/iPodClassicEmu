@@ -57,6 +57,7 @@ nav:
           - NSCache: concepts/nscache.md
           - UserNotifications (timer): concepts/usernotifications.md
           - Live Activities: concepts/activitykit-live-activities.md
+          - Share extensions & App Groups: concepts/share-extensions.md
       - Input & hardware:
           - Dispatch queues (session queues): concepts/dispatch-queues.md
           - CoreHaptics: concepts/corehaptics.md

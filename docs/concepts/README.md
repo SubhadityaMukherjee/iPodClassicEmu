@@ -48,6 +48,7 @@ every call site.
 | [nscache.md](nscache.md) | `NSCache` — memory cache with eviction |
 | [usernotifications.md](usernotifications.md) | Local notifications: alarms that fire when the app is dead |
 | [activitykit-live-activities.md](activitykit-live-activities.md) | Live Activities / Dynamic Island |
+| [share-extensions.md](share-extensions.md) | Share extensions & App Groups: "Add to Reader" from any share sheet |
 
 ## Device input & feedback
 

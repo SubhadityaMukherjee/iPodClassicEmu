@@ -357,7 +357,7 @@ final class EpubParserTests: XCTestCase {
         XCTAssertEqual(books.count, 1)
         XCTAssertEqual(books[0].chapterIndex, 3)
         XCTAssertEqual(books[0].fontSize, 19)
-        XCTAssertEqual(books[0].dim, 0)
+        XCTAssertEqual(books[0].dim, 1, "books persisted before the dim field adopt the current Dim default")
         XCTAssertEqual(books[0].lineSpacing, 1)
         XCTAssertEqual(books[0].pdfMode, 0, "no legacy bool = continuous")
     }

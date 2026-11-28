@@ -100,6 +100,9 @@ struct iPodClassicApp: App {
                         model.markActivity()
                         // Library may have changed while we were gone.
                         Task { await model.music.refreshIfStale() }
+                        // URLs shared into "Add to Reader" while we were
+                        // away become articles now.
+                        Task { await ArticleIngest.ingestPending(into: model.reader) }
                     default:
                         break
                     }

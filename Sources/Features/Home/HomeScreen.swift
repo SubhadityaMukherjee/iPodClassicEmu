@@ -31,10 +31,13 @@ struct HomeScreen: View {
         ]
         // Recents: one jump-back row per type with something to resume.
         let r = model.recents
-        if r.book != nil || r.playlist != nil || r.album != nil || r.recording != nil || r.binaural != nil || r.clock != nil {
+        if r.book != nil || r.article != nil || r.playlist != nil || r.album != nil || r.recording != nil || r.binaural != nil || r.clock != nil {
             list.append(MenuItem(id: "recents.header", title: "Recents", showsChevron: false, isActionRow: true))
             if let e = r.book {
                 list.append(MenuItem(id: "recents.book", title: e.title, detail: "Book", symbol: "book", showsChevron: false))
+            }
+            if let e = r.article {
+                list.append(MenuItem(id: "recents.article", title: e.title, detail: "Article", symbol: "newspaper", showsChevron: false))
             }
             if let e = r.binaural {
                 list.append(MenuItem(id: "recents.binaural", title: e.title, detail: "Binaural", symbol: "waveform", showsChevron: false))
@@ -110,6 +113,7 @@ struct HomeScreen: View {
             model.push(.nowPlaying)
         case "nowplaying": model.push(.nowPlaying)
         case "recents.book": model.push(.readerBook(model.recents.book?.id ?? ""))
+        case "recents.article": model.push(.readerBook(model.recents.article?.id ?? ""))
         case "recents.binaural":
             // Resume the session: open the screen and make sure the preset
             // plays. Music pauses first — two beat sources don't mix (same
@@ -221,6 +225,8 @@ struct HomeScreen: View {
             }
         case "recents.book":
             glyph("book.fill")
+        case "recents.article":
+            glyph("newspaper.fill")
         case "recents.binaural":
             glyph("waveform")
         case "recents.playlist":

@@ -492,6 +492,12 @@ struct BookScreen: View {
     @State private var reflowChapters: [EpubChapter] = []
     /// True while reflow chapters are being generated (spinner state).
     @State private var reflowPreparing = false
+    /// Snapshot of the position the user last READ at (chapter + in-chapter
+    /// fraction; PDF page view: page index + 0). Refreshed by page turns
+    /// and autosaves, deliberately NOT by jumps — mis-tapped prev/next and
+    /// chapter picks leave it untouched, so "Back to Page" in Book
+    /// Settings returns to exactly where reading left off.
+    @State private var lastReading: (chapter: Int, fraction: Double)?
 
     /// True when the open book is a PDF (any view mode).
     private var isPDF: Bool { book?.kind == .pdf }
@@ -562,8 +568,14 @@ struct BookScreen: View {
         .onAppear {
             if book == nil {                book = model.reader.book(id: bookID)
                 // Recents: this book is the one to resume from home.
+                // Articles (source URL) get their own Recents row and
+                // must not overwrite the book entry.
                 if let title = book?.title {
-                    model.recents.record(book: .init(id: bookID, title: title))
+                    if book?.sourceURL != nil {
+                        model.recents.record(article: .init(id: bookID, title: title))
+                    } else {
+                        model.recents.record(book: .init(id: bookID, title: title))
+                    }
                 }
                 if book?.kind == .epub {
                     chapters = EpubParser.load(bookDir: Self.epubDir(for: book!))
@@ -730,6 +742,8 @@ struct BookScreen: View {
                     .monospacedDigit()
                     .lineLimit(1)
                     .fixedSize()
+                    // UI tests assert on this readout (Back to Page).
+                    .accessibilityIdentifier("pageReadout")
             }
         }
         .padding(.horizontal, 10)
@@ -919,12 +933,18 @@ struct BookScreen: View {
     /// cycling; the panel swaps to audiobook rows while it runs.)
     private var bookSettings: [BookSetting] {
         guard let book else { return [] }
+        // Back to Page leads the panel whenever an anchor exists — it's
+        // the fix for mis-tapped prev/next or a too-far chapter jump.
+        let backRow: [BookSetting] = lastReading == nil ? [] : [
+            BookSetting(id: "back", title: "Back to Page", values: [], index: 0),
+        ]
         // Read Aloud is the top row in both branches; while an audiobook
         // is active the panel switches to the audiobook rows entirely.
         let readAloud = BookSetting(id: "tts", title: "Read Aloud", values: ["Off"], index: 0)
         if book.kind == .pdf {
-            var rows = [readAloud, BookSetting(id: "view", title: "View", values: ["Continuous", "One Page", "Reflowed"],
-                                    index: min(max(book.pdfMode, 0), 2))]
+            var rows = backRow + [readAloud]
+                + [BookSetting(id: "view", title: "View", values: ["Continuous", "One Page", "Reflowed"],
+                               index: min(max(book.pdfMode, 0), 2))]
             if isReflow {
                 let sizeIndex = Self.fontSizes.firstIndex(of: book.fontSize) ?? 2
                 rows += [
@@ -941,8 +961,7 @@ struct BookScreen: View {
             return rows
         }
         let sizeIndex = Self.fontSizes.firstIndex(of: book.fontSize) ?? 2
-        return [
-            readAloud,
+        return backRow + [readAloud] + [
             BookSetting(id: "size", title: "Font Size", values: Self.fontSizes.map { "\($0) px" }, index: sizeIndex),
             BookSetting(id: "family", title: "Font", values: ReaderStore.Book.fontFamilyNames,
                         index: min(max(book.fontFamily, 0), ReaderStore.Book.fontFamilyNames.count - 1)),
@@ -1081,6 +1100,10 @@ struct BookScreen: View {
             b.scrollStep = wrapped(min(max(b.scrollStep, 0), 2), 3)
         case "dim":
             b.dim = wrapped(min(max(b.dim, 0), 2), 3)
+        case "back":
+            // Not a cycle: jumps back to the position last read at.
+            restoreLastReading()
+            return
         case "tts":
             // Not a cycle: activates read-aloud from the settings row.
             startReadAloud()
@@ -1101,6 +1124,38 @@ struct BookScreen: View {
         }
         book = b
         model.reader.update(b)
+    }
+
+    /// Returns to the position last READ at (Book Settings → Back to
+    /// Page): undoes any number of accidental prev/next hops or an
+    /// over-long chapter jump in one step. One-shot — the anchor is
+    /// cleared after use so repeated holds can't bounce between two
+    /// positions; it rebuilds as reading continues.
+    private func restoreLastReading() {
+        guard let anchor = lastReading, var b = book else { return }
+        Logger(subsystem: "com.ipodclassic.app", category: "reader-debug").notice("RESTORE anchor=ch\(anchor.chapter) f=\(anchor.fraction) wasChapter=\(chapterIndex(of: b))")
+        if isPDFOriginal {
+            pdfController.goToPage(anchor.chapter)
+            b.chapterIndex = anchor.chapter
+            book = b
+            model.reader.update(b)
+        } else {
+            let wasChapter = chapterIndex(of: b)
+            setChapter(anchor.chapter, on: &b)
+            setFraction(anchor.fraction, on: &b)
+            liveFraction = anchor.fraction
+            book = b
+            model.reader.update(b)
+            if anchor.chapter == wasChapter {
+                // Same chapter: the web view won't reload (updateUIView
+                // only reacts to a changed chapter URL), so scroll back
+                // through the DOM directly.
+                epubController.restorePosition(fraction: anchor.fraction)
+            }
+        }
+        lastReading = nil
+        showToast("Back to Page")
+        closePanel()
     }
 
     /// Switches the PDF view mode. Position: leaving reflow persists its
@@ -1381,6 +1436,10 @@ struct BookScreen: View {
     }
 
     /// Asks the web view for the current scroll position, then persists.
+    /// Deliberately does NOT touch the Back-to-Page anchor: the autosave
+    /// also runs right after a jump (up to 6 s later), and sampling the
+    /// post-jump position here would overwrite the place the user last
+    /// READ — the tick handlers below are the only anchor writers.
     private func saveLocation() {
         guard var b = book else { return }
         if isPDFOriginal {
@@ -1430,6 +1489,8 @@ struct BookScreen: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                     if self.isPDFOriginal {
                         self.book?.chapterIndex = self.pdfController.currentPageIndex
+                        // Page turns are reading: refresh the Back-to-Page anchor.
+                        self.lastReading = (self.pdfController.currentPageIndex, 0)
                     }
                     self.model.audiobook.readerMoved(to: self.pdfController.currentPageIndex)
                 }
@@ -1445,6 +1506,11 @@ struct BookScreen: View {
                     // whole book's estimates as a side effect.
                     self.epubController.readerPosition { f, n in
                         self.liveFraction = f
+                        // Page turns are reading: refresh the Back-to-Page
+                        // anchor (jumps via stepChapter never touch it).
+                        if let b = self.book {
+                            self.lastReading = (self.chapterIndex(of: b), f)
+                        }
                         if let b = self.book, let n, !self.isPDFOriginal {
                             self.exactPages(n, forChapter: self.chapterIndex(of: b))
                         }

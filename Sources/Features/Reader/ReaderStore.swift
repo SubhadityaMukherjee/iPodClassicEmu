@@ -65,13 +65,14 @@ final class ReaderStore {
 
         /// Creates a record with reading defaults: start of book, 15 px
         /// Iowan body text (user preference, 2026-11-21), normal
-        /// spacing/margins — and `scrollStep` 0 (one page per wheel tick;
-        /// larger defaults made fresh books skip).
+        /// spacing/margins — `scrollStep` 0 (one page per wheel tick;
+        /// larger defaults made fresh books skip) — and `dim` 1 (Dim
+        /// screen overlay; user preference, 2026-11-28).
         init(id: String, kind: Kind, title: String, chapterIndex: Int = 0,
              scrollFraction: Double = 0, fontSize: Int = 15, fontFamily: Int = 2,
              lineSpacing: Int = 1, margin: Int = 1, scrollStep: Int = 0,
              pdfMode: Int = 0, reflowChapter: Int = 0, reflowFraction: Double = 0,
-             dim: Int = 0, sourceURL: String? = nil) {
+             dim: Int = 1, sourceURL: String? = nil) {
             self.id = id
             self.kind = kind
             self.title = title
@@ -109,7 +110,9 @@ final class ReaderStore {
             }
             reflowChapter = try c.decodeIfPresent(Int.self, forKey: .reflowChapter) ?? 0
             reflowFraction = try c.decodeIfPresent(Double.self, forKey: .reflowFraction) ?? 0
-            dim = try c.decodeIfPresent(Int.self, forKey: .dim) ?? 0
+            // Books persisted before the dim field existed adopt the
+            // current default (Dim), not the retired Bright default.
+            dim = try c.decodeIfPresent(Int.self, forKey: .dim) ?? 1
             sourceURL = try c.decodeIfPresent(String.self, forKey: .sourceURL)
         }
 
@@ -227,6 +230,17 @@ final class ReaderStore {
             persist()
             d.set(true, forKey: "reader.fontDefaultMigrated")
         }
+        // One-time: reading defaulted to full brightness; the user prefers
+        // a dimmer screen while reading (2026-11-28). Books still sitting
+        // on the old default (Bright) adopt Dim; books set to Darker keep
+        // their choice.
+        if !d.bool(forKey: "reader.dimDefaultMigrated") {
+            for i in books.indices where books[i].dim == 0 {
+                books[i].dim = 1
+            }
+            persist()
+            d.set(true, forKey: "reader.dimDefaultMigrated")
+        }
         // Registry-loss self-heal: the registry lives in UserDefaults,
         // which QA hooks (RESET_DEFAULTS=1) and other defaults resets can
         // clear while the extracted files survive in Documents/Books —
@@ -269,6 +283,45 @@ final class ReaderStore {
             }
         }
         if healed > 0 { persist() }
+    }
+
+    /// QA hook (`READER_SEED=1`): writes a small multi-page book straight
+    /// into Books/ as an already-extracted EPUB folder and registers it —
+    /// UI tests and screenshots without a real EPUB file. Idempotent in
+    /// content: the files are ALWAYS rewritten (a stale dir from a
+    /// previous QA run must never shadow the current seed), but
+    /// registration only happens when the book isn't in the registry.
+    func seedQABook() {
+        let id = "qa-seed-book"
+        let dir = Self.booksRoot.appendingPathComponent(id)
+        let fm = FileManager.default
+        try? fm.createDirectory(at: dir.appendingPathComponent("META-INF", isDirectory: true),
+                                withIntermediateDirectories: true)
+        try? fm.createDirectory(at: dir.appendingPathComponent("OEBPS", isDirectory: true),
+                                withIntermediateDirectories: true)
+        let container = """
+        <?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>
+        """
+        func chapter(_ n: Int) -> String {
+            let paras = (0..<30).map {
+                "<p>Chapter \(n) seed paragraph \($0): the quick brown fox jumps over the lazy dog again and again, filling pages for wheel tests.</p>"
+            }.joined()
+            return """
+            <?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Part \(n)</title></head><body>\(paras)</body></html>
+            """
+        }
+        let opf = """
+        <?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">qa-seed</dc:identifier><dc:title>QA Seed Book</dc:title><dc:language>en</dc:language></metadata><manifest><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="ch2.xhtml" media-type="application/xhtml+xml"/><item id="c3" href="ch3.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/><itemref idref="c2"/><itemref idref="c3"/></spine></package>
+        """
+        try? container.write(to: dir.appendingPathComponent("META-INF/container.xml"), atomically: true, encoding: .utf8)
+        for n in 1...3 {
+            try? chapter(n).write(to: dir.appendingPathComponent("OEBPS/ch\(n).xhtml"), atomically: true, encoding: .utf8)
+        }
+        try? opf.write(to: dir.appendingPathComponent("OEBPS/content.opf"), atomically: true, encoding: .utf8)
+        if book(id: id) == nil {
+            books.append(Book(id: id, kind: .epub, title: "QA Seed Book"))
+            persist()
+        }
     }
 
     /// Best-effort display title for a healed EPUB: the OPF's
