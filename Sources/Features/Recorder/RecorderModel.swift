@@ -16,6 +16,26 @@ struct RecordingFile: Identifiable, Equatable {
     var shareURL: URL { url }
 }
 
+/// The recorder surface `RecorderModel` drives. A protocol (rather than
+/// the concrete class) so unit tests can substitute an inert fake and
+/// exercise the pause/resume state machine without audio hardware or a
+/// configured AVAudioSession.
+protocol AudioRecorderType: AnyObject {
+    /// File the recorder writes — the memo's URL.
+    var url: URL { get }
+    /// Starts a bounded recording; a duration of 0 means unlimited.
+    @discardableResult func record(forDuration: TimeInterval) -> Bool
+    /// Starts (or resumes) recording.
+    @discardableResult func record() -> Bool
+    /// Pauses the current recording.
+    func pause()
+    /// Stops and closes the file.
+    func stop()
+}
+
+/// The real recorder adopts the seam directly — the production path.
+extension AVAudioRecorder: AudioRecorderType {}
+
 /// Voice memos: long-running background recording with pause/resume, local
 /// playback, and file sharing. Files live in Documents/Recordings (.m4a).
 @Observable
@@ -51,7 +71,7 @@ final class RecorderModel {
     /// Playhead of the current playback in seconds, ticked by the shared timer.
     private(set) var playTime: TimeInterval = 0
 
-    private var recorder: AVAudioRecorder?
+    private var recorder: (any AudioRecorderType)?
     private var player: AVAudioPlayer?
     /// One 0.25 s timer drives BOTH clocks — recorded `elapsed` and playback
     /// `playTime` — so it deliberately outlives `stop()` while a memo plays.
@@ -64,6 +84,60 @@ final class RecorderModel {
     private var segmentStart: Date = Date()
     /// Guards `observeInterruptions()` so the observer registers exactly once.
     private var observingInterruptions = false
+    /// True when the INTERRUPTION (not the user) paused the current
+    /// recording: an interruption ending may auto-resume, but only a
+    /// recording the interruption itself paused — resuming one the USER
+    /// paused would silently hot the mic again after a phone call.
+    private var pausedByInterruption = false
+
+    // MARK: Injectable seams (tests drive the state machine without AVAudioSession)
+
+    /// Configures and activates the shared audio session for recording;
+    /// a seam so unit tests can run the state machine without ever
+    /// touching AVAudioSession. Returns false on failure, which aborts
+    /// `start()` and leaves the screen idle.
+    ///
+    /// The category here is a hard-won invariant: `.playAndRecord` with
+    /// `[.defaultToSpeaker, .allowBluetoothHFP]`. The BluetoothHFP option
+    /// is REQUIRED — without it iOS engages the AirPods microphone, finds
+    /// the category declares no Bluetooth support, and churns A2DP↔HFP
+    /// until the AirPods disconnect mid-recording; with it AirPods make
+    /// ONE clean switch at record start. `.defaultToSpeaker` is the
+    /// no-headphones fallback (loud speaker, not the earpiece).
+    /// Concept: AVAudioSession → docs/concepts/avfoundation-audio-session.md
+    var sessionActivator: () -> Bool = {
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.playAndRecord, mode: .default,
+                                    options: [.defaultToSpeaker, .allowBluetoothHFP])
+            try session.setActive(true)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Builds the recorder that writes a new memo file; a seam so unit
+    /// tests can inject an inert fake and drive pause/resume without
+    /// audio hardware. Returning nil aborts `start()`.
+    /// - Parameter url: the memo file to write (Documents/Recordings/<name>.m4a).
+    /// - Returns: a ready recorder, or nil when construction fails.
+    var recorderFactory: (URL) -> (any AudioRecorderType)? = { url in
+        let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: 44_100.0,
+            AVNumberOfChannelsKey: 1,
+            AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
+        ]
+        return try? AVAudioRecorder(url: url, settings: settings)
+    }
+
+    /// Hands the shared session back after a recording stops (music and
+    /// background audio depend on it staying active — never deactivate);
+    /// a seam so tests never touch the real AVAudioSession.
+    var sessionReleaser: () -> Void = {
+        try? AVAudioSession.sharedInstance().setActive(true, options: .notifyOthersOnDeactivation)
+    }
 
     /// The file being written by an active recording session, if any.
     var currentFileURL: URL? {
@@ -92,49 +166,26 @@ final class RecorderModel {
 
     // MARK: Recording
 
-    /// Starts a new .m4a recording in Documents/Recordings and the elapsed timer.
+    /// Starts a new .m4a recording in Documents/Recordings and the elapsed
+    /// timer. Any setup failure (session, recorder construction) just
+    /// returns — the screen stays in its idle state.
     ///
-    /// The audio session category here is a hard-won invariant:
-    /// `.playAndRecord` with `[.defaultToSpeaker, .allowBluetoothHFP]`. The
-    /// BluetoothHFP option is REQUIRED — without it iOS engages the AirPods
-    /// microphone, finds the category declares no Bluetooth support, and
-    /// churns A2DP↔HFP until the AirPods disconnect mid-recording; with it
-    /// AirPods make ONE clean switch at record start. `.defaultToSpeaker`
-    /// is the no-headphones fallback (loud speaker, not the earpiece). Any
-    /// setup failure just returns — the screen stays in its idle state.
+    /// The audio session invariant lives in `sessionActivator`
+    /// (`.playAndRecord` + `[.defaultToSpeaker, .allowBluetoothHFP]` —
+    /// see that seam's docstring for the AirPods rationale).
     /// Concept: AVAudioSession → docs/concepts/avfoundation-audio-session.md
     func start() {
         guard !isRecording else { return }
-        let session = AVAudioSession.sharedInstance()
-        do {
-            // .allowBluetooth is required for the AirPods/HFP microphone:
-            // without it iOS engages the BT mic route, finds the category
-            // doesn't declare BT support, and falls back to the built-in
-            // mic — the AirPods route churns A2DP<->HFP and often drops
-            // entirely mid-recording. With it, AirPods make ONE clean
-            // A2DP->HFP switch at record start (mic + monitor through the
-            // AirPods); .defaultToSpeaker stays as the no-BT fallback
-            // (speaker instead of the quiet earpiece).
-            try session.setCategory(.playAndRecord, mode: .default,
-                                    options: [.defaultToSpeaker, .allowBluetoothHFP])
-            try session.setActive(true)
-        } catch {
-            return
-        }
+        guard sessionActivator() else { return }
 
         let name = uniqueRecordingName()
         let url = recordingsURL.appendingPathComponent(name)
-        let settings: [String: Any] = [
-            AVFormatIDKey: kAudioFormatMPEG4AAC,
-            AVSampleRateKey: 44_100.0,
-            AVNumberOfChannelsKey: 1,
-            AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
-        ]
-        guard let r = try? AVAudioRecorder(url: url, settings: settings) else { return }
+        guard let r = recorderFactory(url) else { return }
         r.record(forDuration: 0)  // unlimited
         recorder = r
         isRecording = true
         isPaused = false
+        pausedByInterruption = false
         elapsed = 0
         pausedTotal = 0
         segmentStart = Date()
@@ -144,13 +195,16 @@ final class RecorderModel {
     }
 
     /// Pauses the active recording: banks the finished segment into
-    /// `pausedTotal` (so `elapsed` freezes instead of drifting) and mirrors
-    /// the pause into the recorder Live Activity.
+    /// `pausedTotal` (so `elapsed` freezes instead of drifting), snaps the
+    /// readout to the exact banked time — without the snap the display
+    /// could linger up to one tick (0.25 s) behind the true position —
+    /// and mirrors the pause into the recorder Live Activity.
     func pause() {
         guard isRecording, !isPaused else { return }
         recorder?.pause()
         pausedTotal += Date().timeIntervalSince(segmentStart)
         isPaused = true
+        elapsed = pausedTotal
         LiveActivityManager.shared.recorderPaused(elapsed: pausedTotal)
     }
 
@@ -161,6 +215,7 @@ final class RecorderModel {
         recorder?.record()
         segmentStart = Date()
         isPaused = false
+        pausedByInterruption = false
         LiveActivityManager.shared.recorderResumed(base: pausedTotal)
     }
 
@@ -176,6 +231,7 @@ final class RecorderModel {
         recorder = nil
         isRecording = false
         isPaused = false
+        pausedByInterruption = false
         stopTimer()
         LiveActivityManager.shared.recorderEnded()
         leaveSessionActive()
@@ -184,10 +240,11 @@ final class RecorderModel {
 
     /// Keeps the shared .playback session active after recording (music
     /// and background audio depend on it — never deactivate), and lets
-    /// other audio (e.g. a paused music app) resume.
+    /// other audio (e.g. a paused music app) resume. The actual session
+    /// call is the `sessionReleaser` seam.
     private func leaveSessionActive() {
         if player == nil {
-            try? AVAudioSession.sharedInstance().setActive(true, options: .notifyOthersOnDeactivation)
+            sessionReleaser()
         }
     }
 
@@ -428,7 +485,8 @@ final class RecorderModel {
     /// - Parameter name: file name without extension, e.g.
     ///   "Recording 2026-11-04 14-05-37" (seconds optional for old files).
     /// - Returns: the parsed date, or nil when the name doesn't match.
-    private static func date(fromName name: String) -> Date? {
+    /// Internal (not private) so unit tests can pin the accepted shapes.
+    static func date(fromName name: String) -> Date? {
         // "Recording 2026-11-04 14-05-37" (seconds optional for old files)
         let pattern = #"(\d{4})-(\d{2})-(\d{2}) (\d{2})-(\d{2})(?:-(\d{2}))?"#
         guard let regex = try? NSRegularExpression(pattern: pattern),
@@ -484,7 +542,10 @@ final class RecorderModel {
     }
 
     /// Audio session interruption (call, Siri): pause safely; resume
-    /// recording when the interruption ends so long captures survive.
+    /// recording when the interruption ends so long captures survive —
+    /// but ONLY a recording the interruption itself paused. A recording
+    /// the user paused before the call must stay paused: auto-resuming it
+    /// would silently hot the microphone again with nobody watching.
     func observeInterruptions() {
         guard !observingInterruptions else { return }
         observingInterruptions = true
@@ -497,10 +558,15 @@ final class RecorderModel {
                   let type = AVAudioSession.InterruptionType(rawValue: typeRaw) else { return }
             switch type {
             case .began:
-                if self.isRecording && !self.isPaused { self.pause() }
+                if self.isRecording && !self.isPaused {
+                    self.pause()
+                    self.pausedByInterruption = true
+                }
                 if self.isPlaying { self.player?.pause(); self.isPlaying = false }
             case .ended:
-                if self.isRecording && self.isPaused { self.resume() }
+                if self.isRecording && self.isPaused && self.pausedByInterruption {
+                    self.resume()
+                }
             @unknown default:
                 break
             }

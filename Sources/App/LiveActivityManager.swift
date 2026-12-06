@@ -268,7 +268,14 @@ final class LiveActivityManager {
     private func start(_ kind: TrackActivityAttributes.Kind, total: TimeInterval,
                        staleDate: Date?, state: TrackActivityAttributes.ContentState,
                        retryState: (() -> TrackActivityAttributes.ContentState)? = nil) {
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+        // Remember the requested state BEFORE attempting the request: when
+        // the request fails, the retry path re-posts from `lastStates` for
+        // kinds without a `retryState` (the timer has none — its endDate is
+        // absolute, so a late card still counts down correctly). Storing it
+        // only on success left a failed timer start with no state to retry
+        // with: the one retry fired, found nothing, and the card was lost.
+        lastStates[kind] = state
+        guard activitiesEnabledCheck() else {
             scheduleRetry(kind, total: total, staleDate: staleDate, retryState: retryState)
             return
         }
@@ -289,13 +296,13 @@ final class LiveActivityManager {
         retryAttempts[kind] = 0
         wanted.insert(kind)
         activities[kind] = requested
-        lastStates[kind] = state
     }
 
     /// Live Activities occasionally fail to start on the first launch after
     /// an install; keep trying briefly. Cleared when the kind is finished
-    /// or after a few attempts.
-    private var retryAttempts: [TrackActivityAttributes.Kind: Int] = [:]
+    /// or after a few attempts. Readable (not private) so unit tests can
+    /// assert retry bookkeeping.
+    private(set) var retryAttempts: [TrackActivityAttributes.Kind: Int] = [:]
     /// Pending retry timer per kind, cancelled on success or finish.
     private var retryWork: [TrackActivityAttributes.Kind: DispatchWorkItem] = [:]
     /// Kinds a caller asked for that aren't up yet — what drives retries.
@@ -307,6 +314,13 @@ final class LiveActivityManager {
     /// Stopwatch counterpart of `recorderElapsedProvider`; registered by
     /// StopwatchModel's init.
     static var stopwatchElapsedProvider: () -> TimeInterval = { 0 }
+    /// Reports whether Live Activities may be requested right now. A seam
+    /// (default: the real ActivityKit check) so unit tests can
+    /// deterministically force the retry path without requesting anything.
+    var activitiesEnabledCheck: () -> Bool = { ActivityAuthorizationInfo().areActivitiesEnabled }
+    /// Seconds before a failed start is retried. 1.2 s in production;
+    /// tests shrink it so the whole retry chain runs in milliseconds.
+    var retryDelay: TimeInterval = 1.2
 
     /// Retries a failed start after 1.2 s, up to 4 attempts, using state
     /// freshly derived from `retryState` when provided.
@@ -327,7 +341,7 @@ final class LiveActivityManager {
             self.start(kind, total: total, staleDate: staleDate, state: fresh, retryState: retryState)
         }
         retryWork[kind] = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + retryDelay, execute: work)
     }
 
     /// Posts a new content state to the running activity. Fire-and-forget

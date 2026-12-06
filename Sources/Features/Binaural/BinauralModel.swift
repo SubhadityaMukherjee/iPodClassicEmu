@@ -261,6 +261,30 @@ protocol BinauralEngineType: AnyObject {
 ///
 /// Concept: AVAudioSourceNode → docs/concepts/avfoundation-playback.md
 final class BinauralAudioEngine: NSObject, BinauralEngineType {
+    /// Clamps synthesis parameters to the classic-generator ranges: beat
+    /// 0–40 Hz (0 allowed — a PURE tone, both ears the same frequency, the
+    /// Solfeggio presets) and carrier 50–2000 Hz. Pure static so the clamp
+    /// table is unit-testable.
+    /// - Parameters:
+    ///   - beat: requested beat frequency in Hz.
+    ///   - carrier: requested carrier frequency in Hz.
+    /// - Returns: The clamped (beat, carrier) pair.
+    static func clamped(beat: Double, carrier: Double) -> (beat: Double, carrier: Double) {
+        (min(40, max(0, beat)), min(2000, max(50, carrier)))
+    }
+
+    /// The two ear frequencies for a carrier/beat pair: carrier ∓ beat/2.
+    /// Pure static so the preset table's frequency math (Gateway's exactly
+    /// pinned 299/302 Hz, Solfeggio's identical ears) is unit-testable
+    /// without rendering audio.
+    /// - Parameters:
+    ///   - carrier: carrier frequency in Hz.
+    ///   - beat: beat frequency in Hz.
+    /// - Returns: Left-ear and right-ear frequencies in Hz.
+    static func earFrequencies(carrier: Double, beat: Double) -> (left: Double, right: Double) {
+        (carrier - beat / 2, carrier + beat / 2)
+    }
+
     /// The AVAudioEngine the source node renders into (lazily started).
     private let engine = AVAudioEngine()
     /// Guards the render parameters below — the only state shared between
@@ -294,11 +318,10 @@ final class BinauralAudioEngine: NSObject, BinauralEngineType {
     func start(beat: Double, carrier: Double, volume: Float) {
         stopWork?.cancel()
         lock.lock()
-        // The classic generators clamp beat 0.1–40 Hz, carrier 50–2000 Hz;
-        // beat 0 is allowed through as a pure tone (Solfeggio presets) —
-        // both phase accumulators step identically, so L == R.
-        self.beat = min(40, max(0, beat))
-        self.carrier = min(2000, max(50, carrier))
+        // Ranges + the beat-0 pure-tone exception live in `clamped(beat:carrier:)`.
+        let c = Self.clamped(beat: beat, carrier: carrier)
+        self.beat = c.beat
+        self.carrier = c.carrier
         self.volume = volume
         targetGain = 1
         phaseL = 0
@@ -367,8 +390,12 @@ final class BinauralAudioEngine: NSObject, BinauralEngineType {
         let vol = volume
         var g = gain
         let target = targetGain
-        let stepL = 2 * Double.pi * (carrierHz - beatHz / 2) / sampleRate
-        let stepR = 2 * Double.pi * (carrierHz + beatHz / 2) / sampleRate
+        // The ear-pair math lives in `earFrequencies(carrier:beat:)` —
+        // shared with the preset-table tests. With beat 0 both steps are
+        // identical, so the phase accumulators advance in lockstep (L == R).
+        let ears = Self.earFrequencies(carrier: carrierHz, beat: beatHz)
+        let stepL = 2 * Double.pi * ears.left / sampleRate
+        let stepR = 2 * Double.pi * ears.right / sampleRate
         var l = phaseL
         var r = phaseR
         lock.unlock()

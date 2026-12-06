@@ -275,6 +275,11 @@ final class RingerManager {
     /// "the notification comes, nothing rings".)
     var soundStarter: () -> Void = { RingerManager.startToneLoop() }
 
+    /// Restores the plain music-shaped session the ringer displaced when
+    /// it dismisses; a seam (default: the real restore below) so unit
+    /// tests can assert the dismiss path without touching AVAudioSession.
+    var sessionRestorer: () -> Void = { RingerManager.restoreMusicSession() }
+
     /// Launches the looping alarm tone on the shared audio session.
     /// Static + internal so tests can restore the injectable seam.
     static func startToneLoop() {
@@ -297,16 +302,26 @@ final class RingerManager {
         soundStarter()
     }
 
+    /// The real session restore performed on dismiss: the ringer starts
+    /// its tone loop with `.duckOthers`, and music playback expects the
+    /// plain un-ducked `.playback` category back. Static + internal so
+    /// the `sessionRestorer` seam's default (and tests) reference the
+    /// same restore.
+    static func restoreMusicSession() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default, options: [])
+    }
+
     /// Dismisses the ringer: stops the tone loop, clears the overlay, and
-    /// restores the un-ducked music-shaped session the ringer displaced.
+    /// restores the un-ducked music-shaped session the ringer displaced
+    /// (via the `sessionRestorer` seam).
     func stop() {
         tonePlayer?.stop()
         tonePlayer = nil
         DispatchQueue.main.async {
             AppModelRouter.shared.model?.ringer = nil
         }
-        let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .default, options: [])
+        sessionRestorer()
     }
 }
 

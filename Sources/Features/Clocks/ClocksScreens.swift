@@ -59,7 +59,10 @@ struct TimerScreen: View {
     @State private var presetSelection = 0
 
     /// Quick-start durations (minutes) — hold center on the timer screen.
-    private let presets = [5, 10, 15, 30, 60]
+    /// Static + internal so unit tests can pin the preset list itself:
+    /// every preset is a user-selectable variant of the countdown and
+    /// each one must arm/pause/resume/reset cleanly through TimerModel.
+    static let presets = [5, 10, 15, 30, 60]
 
     /// Blue countdown dial, digital readout and action rows; the presets
     /// panel overlays everything while open. Records the Recents
@@ -99,7 +102,7 @@ struct TimerScreen: View {
     private var presetsPanel: some View {
         ModalPanel(title: "Presets", onClose: { closePresets() }) {
             MenuList(
-                items: presets.map { m in
+                items: Self.presets.map { m in
                     MenuItem(id: "p.\(m)", title: "\(m) min",
                              symbol: "timer", showsChevron: false, isActionRow: true)
                 } + [MenuItem(id: "cancel", title: "Cancel", showsChevron: false)],
@@ -120,12 +123,12 @@ struct TimerScreen: View {
         guard presetsOpen else { return false }
         switch event {
         case .tick(let d):
-            moveListSelection(&presetSelection, count: presets.count + 1, delta: d, settings: settings)
+            moveListSelection(&presetSelection, count: Self.presets.count + 1, delta: d, settings: settings)
             WheelFeedback.tick(dir: d)
         case .select:
-            let idx = min(presetSelection, presets.count)
-            if idx < presets.count {
-                let minutes = presets[idx]
+            let idx = min(presetSelection, Self.presets.count)
+            if idx < Self.presets.count {
+                let minutes = Self.presets[idx]
                 closePresets()
                 model.timer.start(duration: Double(minutes) * 60)
                 WheelHaptics.shared.ensureRunning()
