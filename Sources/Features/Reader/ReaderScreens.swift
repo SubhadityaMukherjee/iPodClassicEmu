@@ -492,12 +492,13 @@ struct BookScreen: View {
     @State private var reflowChapters: [EpubChapter] = []
     /// True while reflow chapters are being generated (spinner state).
     @State private var reflowPreparing = false
-    /// Snapshot of the position the user last READ at (chapter + in-chapter
-    /// fraction; PDF page view: page index + 0). Refreshed by page turns
-    /// and autosaves, deliberately NOT by jumps — mis-tapped prev/next and
-    /// chapter picks leave it untouched, so "Back to Page" in Book
-    /// Settings returns to exactly where reading left off.
-    @State private var lastReading: (chapter: Int, fraction: Double)?
+    /// Back-to-Page anchor: the position the user last READ (chapter +
+    /// in-chapter fraction; PDF page view: page + 0). Recorded by WHEEL
+    /// PAGE TURNS ONLY — mis-tapped prev/next and chapter picks leave it
+    /// untouched, so "Back to Page" in Book Settings returns to exactly
+    /// where reading left off. See `ReaderBookkeeping.BackToPageAnchor`
+    /// for the lifecycle rules.
+    @State private var backToPage = ReaderBookkeeping.BackToPageAnchor()
 
     /// True when the open book is a PDF (any view mode).
     private var isPDF: Bool { book?.kind == .pdf }
@@ -507,26 +508,31 @@ struct BookScreen: View {
     private var isPDFOriginal: Bool { isPDF && !isReflow }
 
     /// Reflow keeps its own position fields so switching view modes never
-    /// moves the page view (and vice versa).
-    private func chapterIndex(of b: ReaderStore.Book) -> Int { isReflow ? b.reflowChapter : b.chapterIndex }
-    /// In-chapter position for the ACTIVE view mode (0–1).
-    private func fraction(of b: ReaderStore.Book) -> Double { isReflow ? b.reflowFraction : b.scrollFraction }
-    /// Writes the chapter index into the ACTIVE view mode's field.
-    private func setChapter(_ v: Int, on b: inout ReaderStore.Book) {
-        if isReflow { b.reflowChapter = v } else { b.chapterIndex = v }
-    }
-    /// Writes the in-chapter position into the ACTIVE view mode's field.
-    private func setFraction(_ v: Double, on b: inout ReaderStore.Book) {
-        if isReflow { b.reflowFraction = v } else { b.scrollFraction = v }
+    /// moves the page view (and vice versa). The routing rules live in
+    /// `ReaderBookkeeping` (unit-tested there).
+    private func chapterIndex(of b: ReaderStore.Book) -> Int {
+        ReaderBookkeeping.chapter(of: b, reflow: isReflow)
     }
 
-    /// Black-overlay opacity per `dim` level (bright/dim/darker).
-    private static let dimOverlays: [Double] = [0, 0.18, 0.38]
+    /// In-chapter position for the ACTIVE view mode (0–1).
+    private func fraction(of b: ReaderStore.Book) -> Double {
+        ReaderBookkeeping.fraction(of: b, reflow: isReflow)
+    }
+
+    /// Writes the chapter index into the ACTIVE view mode's field.
+    private func setChapter(_ v: Int, on b: inout ReaderStore.Book) {
+        ReaderBookkeeping.setChapter(v, on: &b, reflow: isReflow)
+    }
+
+    /// Writes the in-chapter position into the ACTIVE view mode's field.
+    private func setFraction(_ v: Double, on b: inout ReaderStore.Book) {
+        ReaderBookkeeping.setFraction(v, on: &b, reflow: isReflow)
+    }
 
     /// Overlay opacity for the open book's dim setting.
     private var dimOpacity: Double {
         guard let book else { return 0 }
-        return Self.dimOverlays[min(max(book.dim, 0), 2)]
+        return ReaderBookkeeping.dimOverlayOpacity(book.dim)
     }
 
     /// The open book: reading area, progress bar, panels, toasts, and
@@ -696,7 +702,8 @@ struct BookScreen: View {
             // A little air above and below the pages (the progress bar
             // sits in its own row beneath the reading area).
             PDFBookView(url: Self.pdfURL(for: book), controller: pdfController,
-                        initialPage: chapterIndex(of: book), continuous: book.pdfMode != 1)
+                        initialPage: chapterIndex(of: book),
+                        continuous: ReaderBookkeeping.pdfPageViewIsContinuous(book.pdfMode))
                 .padding(.top, 10)
                 .padding(.bottom, 10)
         } else if isReflow && reflowChapters.isEmpty {
@@ -751,14 +758,9 @@ struct BookScreen: View {
 
     /// Page counts per chapter for progress; unmeasured chapters count as
     /// the average of measured ones (converges to exact as the background
-    /// measurement finishes).
+    /// measurement finishes). The rule lives in `ReaderBookkeeping`.
     private func chapterPageEstimates() -> [Double] {
-        let measured = chapterPages.filter { $0 > 0 }
-        let fallback = measured.isEmpty ? 12.0 : Double(measured.reduce(0, +)) / Double(measured.count)
-        return chapters.indices.map { i in
-            chapterPages.indices.contains(i) && chapterPages[i] > 0
-                ? Double(chapterPages[i]) : fallback
-        }
+        ReaderBookkeeping.chapterPageEstimates(chapterPages: chapterPages, chapterCount: chapters.count)
     }
 
     /// Whole-book progress 0–1: the PDF page view centers the current
@@ -768,14 +770,11 @@ struct BookScreen: View {
     /// - Returns: 0 when nothing is loaded.
     private func progressFraction(_ book: ReaderStore.Book) -> Double {
         if isPDFOriginal, let count = pdfController.document?.pageCount, count > 0 {
-            return (Double(min(chapterIndex(of: book), count - 1)) + 0.5) / Double(count)
+            return ReaderBookkeeping.pdfProgress(page: chapterIndex(of: book), pageCount: count)
         }
-        let pages = chapterPageEstimates()
-        guard !pages.isEmpty else { return 0 }
-        let ch = min(chapterIndex(of: book), pages.count - 1)
-        let before = pages.prefix(ch).reduce(0, +)
-        let total = max(pages.reduce(0, +), 1)
-        return min(1, (before + liveFraction * pages[ch]) / total)
+        return ReaderBookkeeping.progressFraction(chapter: chapterIndex(of: book),
+                                                  liveFraction: liveFraction,
+                                                  estimates: chapterPageEstimates())
     }
 
     /// Tiny "current/total" page readout for the progress row; nil while
@@ -786,13 +785,10 @@ struct BookScreen: View {
             let current = min(chapterIndex(of: book), count - 1) + 1
             return "\(current)/\(count)"
         }
-        guard !chapters.isEmpty else { return nil }
-        let pages = chapterPageEstimates()
-        let ch = min(chapterIndex(of: book), pages.count - 1)
-        let before = pages.prefix(ch).reduce(0, +)
-        let total = max(Int(pages.reduce(0, +).rounded()), 1)
-        let current = min(max(Int((before + liveFraction * pages[ch]).rounded()) + 1, 1), total)
-        return "\(current)/\(total)"
+        guard let numbers = ReaderBookkeeping.pageNumbers(chapter: chapterIndex(of: book),
+                                                          liveFraction: liveFraction,
+                                                          estimates: chapterPageEstimates()) else { return nil }
+        return "\(numbers.current)/\(numbers.total)"
     }
 
     /// Identity of the typography settings; a change invalidates the
@@ -811,22 +807,16 @@ struct BookScreen: View {
 
     /// Pages a chapter of `chars` characters occupies at the current
     /// typography. Calibrated per book once a real count is known;
-    /// otherwise a 0.44em average glyph advance prior.
+    /// otherwise a 0.44em average glyph advance prior. The formula
+    /// lives in `ReaderBookkeeping.pageCapacity` (unit-tested there).
     private func pageCapacity() -> Double {
-        if charsPerPage > 0 { return charsPerPage }
-        let sides = [10.0, 16.0, 24.0]
-        let side: Double = sides[min(max(book?.margin ?? 1, 0), 2)]
-        let lineHeights = [1.4, 1.55, 1.75]
-        let lineHeight: Double = lineHeights[min(max(book?.lineSpacing ?? 1, 0), 2)]
-        let fontSize = Double(book?.fontSize ?? 15)
-        let viewW = epubController.webView?.bounds.width ?? 384
-        let viewH = epubController.webView?.bounds.height ?? 251
-        let vPad = Double((book?.fontSize ?? 15) / 2 + 8)
-        let pageW = max(120, viewW - 2 * side)
-        let pageH = max(120, viewH - 2 * vPad)
-        let charsPerLine = max(8, pageW / (fontSize * 0.44))
-        let linesPerPage = max(4, pageH / (fontSize * lineHeight))
-        return max(50, charsPerLine * linesPerPage)
+        ReaderBookkeeping.pageCapacity(
+            fontSize: book?.fontSize ?? 15,
+            margin: book?.margin ?? 1,
+            lineSpacing: book?.lineSpacing ?? 1,
+            viewWidth: Double(epubController.webView?.bounds.width ?? 384),
+            viewHeight: Double(epubController.webView?.bounds.height ?? 251),
+            calibratedCharsPerPage: charsPerPage)
     }
 
     /// Fills `chapterPages` from `chapterChars` at the current capacity.
@@ -838,21 +828,23 @@ struct BookScreen: View {
     /// `exactPages(_:forChapter:)`).
     private func computeEstimates() {
         guard chapterChars.count == chapters.count else { return }
-        let cap = pageCapacity()
-        chapterPages = chapterChars.map { chars -> Int in
-            let pages = (Double(chars) / cap).rounded()
-            return max(1, Int(pages))
-        }
+        chapterPages = ReaderBookkeeping.estimatedPages(chapterChars: chapterChars,
+                                                        capacity: pageCapacity())
     }
 
     /// Exact count for the chapter the web view reports, and recalibration
     /// of every estimate from that data point. Degenerate chapters (a
     /// mostly-empty span) are excluded — one would skew the shared
-    /// char-per-page ratio for the whole book.
+    /// char-per-page ratio for the whole book. The rules live in
+    /// `ReaderBookkeeping` (unit-tested there).
     private func exactPages(_ n: Int, forChapter ch: Int) {
-        guard chapterChars.indices.contains(ch), ch < chapterPages.count, n > 0 else { return }
-        let chars = chapterChars[ch]
-        if chars > 300 { charsPerPage = Double(chars) / Double(n) }
+        guard ReaderBookkeeping.exactReportIsValid(chapterChars: chapterChars,
+                                                   estimateCount: chapterPages.count,
+                                                   chapter: ch, pages: n) else { return }
+        if let recalibrated = ReaderBookkeeping.recalibratedCharsPerPage(
+            chapterChars: chapterChars, chapter: ch, exactPages: n) {
+            charsPerPage = recalibrated
+        }
         computeEstimates()
         chapterPages[ch] = n
     }
@@ -928,8 +920,10 @@ struct BookScreen: View {
         var disabled: Bool = false
     }
 
-    /// Selectable body sizes (px) for the Font Size setting row.
-    private static let fontSizes = [11, 13, 15, 17, 19, 22, 25]
+    /// Selectable body sizes (px) for the Font Size setting row — the
+    /// persisted range lives on `ReaderStore.Book.selectableFontSizes`
+    /// (decode clamps into it; see there).
+    private static let fontSizes = ReaderStore.Book.selectableFontSizes
 
     /// Rows for the Book Settings panel; a PDF in reflow mode gets the
     /// full typography set too. ("Read Aloud" activates instead of
@@ -938,7 +932,7 @@ struct BookScreen: View {
         guard let book else { return [] }
         // Back to Page leads the panel whenever an anchor exists — it's
         // the fix for mis-tapped prev/next or a too-far chapter jump.
-        let backRow: [BookSetting] = lastReading == nil ? [] : [
+        let backRow: [BookSetting] = backToPage.anchor == nil ? [] : [
             BookSetting(id: "back", title: "Back to Page", values: [], index: 0),
         ]
         // Read Aloud is the top row in both branches; while an audiobook
@@ -1089,11 +1083,10 @@ struct BookScreen: View {
         switch id {
         case "view":
             // Continuous → One Page → Reflowed → Continuous…
-            let next = isReflow ? 0 : (b.pdfMode + 1) % 3
+            let next = ReaderBookkeeping.cycledPDFMode(b.pdfMode)
             switchViewMode(next, on: &b)
         case "size":
-            let idx = max(0, Self.fontSizes.firstIndex(of: b.fontSize) ?? 1)
-            b.fontSize = Self.fontSizes[wrapped(idx, Self.fontSizes.count)]
+            b.fontSize = ReaderBookkeeping.cycledFontSize(b.fontSize)
             epubController.applyStyle(to: b)
         case "family":
             b.fontFamily = wrapped(min(max(b.fontFamily, 0), ReaderStore.Book.fontFamilyNames.count - 1),
@@ -1147,11 +1140,14 @@ struct BookScreen: View {
     /// cleared after use so repeated holds can't bounce between two
     /// positions; it rebuilds as reading continues.
     private func restoreLastReading() {
-        guard let anchor = lastReading, var b = book else { return }
+        // book is checked first so a missing record can't consume the
+        // anchor without restoring it (one-shot semantics live in
+        // BackToPageAnchor.consume).
+        guard var b = book, let anchor = backToPage.consume() else { return }
         Logger(subsystem: "com.ipodclassic.app", category: "reader-debug").notice("RESTORE anchor=ch\(anchor.chapter) f=\(anchor.fraction) wasChapter=\(chapterIndex(of: b))")
         if isPDFOriginal {
             pdfController.goToPage(anchor.chapter)
-            b.chapterIndex = anchor.chapter
+            setChapter(anchor.chapter, on: &b)
             book = b
             model.reader.update(b)
         } else {
@@ -1161,14 +1157,13 @@ struct BookScreen: View {
             liveFraction = anchor.fraction
             book = b
             model.reader.update(b)
-            if anchor.chapter == wasChapter {
+            if ReaderBookkeeping.restoreNeedsLiveScroll(anchor, wasChapter: wasChapter) {
                 // Same chapter: the web view won't reload (updateUIView
                 // only reacts to a changed chapter URL), so scroll back
                 // through the DOM directly.
                 epubController.restorePosition(fraction: anchor.fraction)
             }
         }
-        lastReading = nil
         showToast("Back to Page")
         closePanel()
     }
@@ -1504,8 +1499,10 @@ struct BookScreen: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                     if self.isPDFOriginal {
                         self.book?.chapterIndex = self.pdfController.currentPageIndex
-                        // Page turns are reading: refresh the Back-to-Page anchor.
-                        self.lastReading = (self.pdfController.currentPageIndex, 0)
+                        // Page turns are reading: refresh the Back-to-Page
+                        // anchor (PDF pages carry no in-chapter fraction).
+                        self.backToPage.record(ReaderBookkeeping.ReadingAnchor(
+                            chapter: self.pdfController.currentPageIndex, fraction: 0))
                     }
                     self.model.audiobook.readerMoved(to: self.pdfController.currentPageIndex)
                 }
@@ -1513,7 +1510,7 @@ struct BookScreen: View {
                 // Instant viewport-fraction jumps track the wheel 1:1.
                 // Column paging: one wheel tick turns a page (or several,
                 // per the Scroll Step setting). Instant, no animation.
-                let pages = [1, 2, 3][min(max(book?.scrollStep ?? 0, 0), 2)]
+                let pages = ReaderBookkeeping.pagesPerTick(scrollStep: book?.scrollStep ?? 0)
                 epubController.scrollByPages(d > 0 ? pages : -pages)
                 model.audiobook.readerMoved()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
@@ -1524,7 +1521,8 @@ struct BookScreen: View {
                         // Page turns are reading: refresh the Back-to-Page
                         // anchor (jumps via stepChapter never touch it).
                         if let b = self.book {
-                            self.lastReading = (self.chapterIndex(of: b), f)
+                            self.backToPage.record(ReaderBookkeeping.ReadingAnchor(
+                                chapter: self.chapterIndex(of: b), fraction: f))
                         }
                         if let b = self.book, let n, !self.isPDFOriginal {
                             self.exactPages(n, forChapter: self.chapterIndex(of: b))
@@ -1844,12 +1842,16 @@ final class EpubController {
         let lineHeight = lineHeights[min(max(book.lineSpacing, 0), lineHeights.count - 1)]
         let paddings = [10, 16, 24]
         let side = paddings[min(max(book.margin, 0), paddings.count - 1)]
-        let vPad = book.fontSize / 2 + 8
+        // Clamped like the family/spacing/margin indices: the decode path
+        // clamps too, but in-memory books (QA hooks, hand-built test
+        // values) can still carry out-of-range sizes.
+        let fontSize = ReaderStore.Book.clampedFontSize(book.fontSize)
+        let vPad = fontSize / 2 + 8
         return """
         (function(){
           var s = document.getElementById('ipod-reader-css');
           if (!s) { s = document.createElement('style'); s.id = 'ipod-reader-css'; document.head.appendChild(s); }
-          s.textContent = "html{scroll-behavior:auto !important;font-size:\(book.fontSize)px !important;-webkit-text-size-adjust:100% !important;} body{margin:\(vPad)px \(side)px !important;height:calc(100vh - \(2 * vPad)px) !important;column-width:calc(100vw - \(2 * side)px) !important;column-gap:\(2 * side)px !important;column-fill:auto !important;font-size:\(book.fontSize)px !important;line-height:\(lineHeight) !important;font-family:\(family) !important;text-align:left !important;overflow-wrap:break-word !important;-webkit-hyphens:auto !important;hyphens:auto !important;orphans:2 !important;widows:2 !important;} p,div,li,blockquote,section,article,aside,td,th,dd,dt,figcaption,h1,h2,h3,h4,h5,h6{font-size:inherit !important;text-align:left !important;} mark.ipod-hl{background:rgba(255,208,0,0.45) !important;color:inherit !important;} img,svg,video{max-width:100% !important;height:auto !important;} pre,code{white-space:pre-wrap !important;word-break:break-word !important;}";
+          s.textContent = "html{scroll-behavior:auto !important;font-size:\(fontSize)px !important;-webkit-text-size-adjust:100% !important;} body{margin:\(vPad)px \(side)px !important;height:calc(100vh - \(2 * vPad)px) !important;column-width:calc(100vw - \(2 * side)px) !important;column-gap:\(2 * side)px !important;column-fill:auto !important;font-size:\(fontSize)px !important;line-height:\(lineHeight) !important;font-family:\(family) !important;text-align:left !important;overflow-wrap:break-word !important;-webkit-hyphens:auto !important;hyphens:auto !important;orphans:2 !important;widows:2 !important;} p,div,li,blockquote,section,article,aside,td,th,dd,dt,figcaption,h1,h2,h3,h4,h5,h6{font-size:inherit !important;text-align:left !important;} mark.ipod-hl{background:rgba(255,208,0,0.45) !important;color:inherit !important;} img,svg,video{max-width:100% !important;height:auto !important;} pre,code{white-space:pre-wrap !important;word-break:break-word !important;}";
         })()
         """
     }

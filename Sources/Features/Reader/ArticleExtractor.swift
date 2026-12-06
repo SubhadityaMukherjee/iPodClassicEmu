@@ -1,5 +1,18 @@
 import Foundation
 
+/// Sidecar payload recording that a mini-EPUB folder is a Read Later
+/// article (and its origin URL), so registry healing after a defaults
+/// wipe re-classifies it as an article instead of demoting it to a
+/// plain book. Written by `writeMiniEpub(dir:title:xhtml:sourceURL:)`,
+/// read by `ReaderStore.healOrphans()`.
+struct ArticleMeta: Codable {
+    /// The article's origin URL.
+    let sourceURL: String
+
+    /// File name of the sidecar inside the article's folder.
+    static let filename = "meta.json"
+}
+
 /// Read Later: turns a web article into a one-chapter "mini EPUB" that
 /// rides the existing reader pipeline (column pagination, fonts,
 /// highlights, progress). Extraction is deliberately simple and robust:
@@ -116,7 +129,17 @@ enum ArticleExtractor {
 
     /// Writes container.xml + content.opf + article.xhtml so EpubParser
     /// and the whole reader pipeline treat the article like any EPUB.
-    static func writeMiniEpub(dir: URL, title: String, xhtml: String) throws {
+    /// With a `sourceURL`, also writes a `meta.json` sidecar so the
+    /// folder survives a registry loss as an ARTICLE (healing restores
+    /// the classification; without it the folder heals as a plain book).
+    ///
+    /// - Parameters:
+    ///   - dir: destination folder under Books/.
+    ///   - title: display title (escaped into the OPF).
+    ///   - xhtml: the article document from `xhtml(title:paragraphs:)`.
+    ///   - sourceURL: origin URL to persist, or nil for non-article use.
+    /// - Throws: filesystem errors from the writes.
+    static func writeMiniEpub(dir: URL, title: String, xhtml: String, sourceURL: String? = nil) throws {
         try FileManager.default.createDirectory(
             at: dir.appendingPathComponent("META-INF", isDirectory: true),
             withIntermediateDirectories: true)
@@ -147,6 +170,9 @@ enum ArticleExtractor {
             to: dir.appendingPathComponent("META-INF/container.xml"))
         try opf.data(using: .utf8)?.write(to: dir.appendingPathComponent("content.opf"))
         try xhtml.data(using: .utf8)?.write(to: dir.appendingPathComponent("article.xhtml"))
+        if let sourceURL, let data = try? JSONEncoder().encode(ArticleMeta(sourceURL: sourceURL)) {
+            try data.write(to: dir.appendingPathComponent(ArticleMeta.filename))
+        }
     }
 
     // MARK: Helpers

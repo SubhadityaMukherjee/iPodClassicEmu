@@ -74,4 +74,48 @@ final class ReaderFontTests: XCTestCase {
         XCTAssertTrue(css.contains("line-height:1.4"), "compact spacing maps to 1.4")
         XCTAssertTrue(css.contains("column-gap:20px"), "margin index 0 = 10px side → 20px gap")
     }
+
+    /// Variant mandate: every selectable font size (11…25 px, the full
+    /// range the settings row offers) must reach the injected CSS —
+    /// body font size AND the size-derived vertical margin.
+    func testEverySelectableSizeInjectsCSS() {
+        for size in ReaderStore.Book.selectableFontSizes {
+            let css = EpubController.cssJS(for: ReaderStore.Book(id: "t", kind: .epub, title: "T", fontSize: size))
+            XCTAssertTrue(css.contains("font-size:\(size)px"), "fontSize=\(size) must inject \(size)px body text")
+            XCTAssertTrue(css.contains("margin:\(size / 2 + 8)px"), "vertical margin derives from the size")
+        }
+    }
+
+    /// Out-of-range sizes clamp at BOTH the decode and render paths, so
+    /// a corrupt registry entry can't render 99 px text while the
+    /// settings panel displays "15 px" (unknown sizes map to the default
+    /// row). fontSize was the only typography field that didn't clamp.
+    func testOutOfRangeFontSizeClamps() throws {
+        let high = EpubController.cssJS(for: ReaderStore.Book(id: "t", kind: .epub, title: "T", fontSize: 99))
+        XCTAssertTrue(high.contains("font-size:25px"), "fontSize=99 must clamp to the largest selectable size")
+        let low = EpubController.cssJS(for: ReaderStore.Book(id: "t", kind: .epub, title: "T", fontSize: 5))
+        XCTAssertTrue(low.contains("font-size:11px"), "fontSize=5 must clamp to the smallest selectable size")
+
+        let decodedHigh = try JSONDecoder().decode(ReaderStore.Book.self,
+            from: Data(#"{"id":"t","kind":"epub","title":"T","fontSize":99}"#.utf8))
+        XCTAssertEqual(decodedHigh.fontSize, 25, "decode clamps into the selectable range")
+        let decodedLow = try JSONDecoder().decode(ReaderStore.Book.self,
+            from: Data(#"{"id":"t","kind":"epub","title":"T","fontSize":5}"#.utf8))
+        XCTAssertEqual(decodedLow.fontSize, 11)
+        let normal = try JSONDecoder().decode(ReaderStore.Book.self,
+            from: Data(#"{"id":"t","kind":"epub","title":"T","fontSize":13}"#.utf8))
+        XCTAssertEqual(normal.fontSize, 13, "in-range values decode untouched")
+    }
+
+    /// The middle variant of every cycling setting (previously only the
+    /// extremes were pinned): Normal spacing 1.55 and Normal margins
+    /// 16 px side → 32 px gap.
+    func testCssNormalSpacingAndMargins() {
+        let book = ReaderStore.Book(id: "t", kind: .epub, title: "T",
+                                    fontSize: 17, fontFamily: 4, lineSpacing: 1, margin: 1)
+        let css = EpubController.cssJS(for: book)
+        XCTAssertTrue(css.contains("font-size:17px"))
+        XCTAssertTrue(css.contains("line-height:1.55"), "normal spacing maps to 1.55")
+        XCTAssertTrue(css.contains("column-gap:32px"), "margin index 1 = 16px side → 32px gap")
+    }
 }
