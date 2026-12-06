@@ -99,13 +99,18 @@ enum Ambient {
 
     /// Maps a smoothed ambient level to the render-facing lighting
     /// components. Pure and monotonic: every component is zero-effect
-    /// at the neutral level, never decreases as the level rises, and
-    /// stays clamped to 0…1 for any input.
+    /// at level 0, never decreases as the level rises, and stays
+    /// clamped to 0…1 for any input. `enabled: false` returns the
+    /// all-off/pre-feature look regardless of the level.
     ///
-    /// - `glare`, `washout`, `sheen` rise only in BRIGHT rooms (they
-    ///   are additive light: glass reflection, LCD contrast loss, body
-    ///   specular) — zero from full darkness through neutral, then
-    ///   climbing to 1.
+    /// - `glare` and `sheen` are BILATERAL (they track the level
+    ///   itself, not just the bright excess): glass and metal reflect
+    ///   in ANY light — near-nothing in a dark room, visible at the
+    ///   midpoint, strong in sunlight. A bright-only curve made the
+    ///   black theme look dead in a median room (user feedback
+    ///   2026-12-06: "not entirely sure it did anything").
+    /// - `washout` stays BRIGHT-ONLY (LCD contrast loss is genuinely a
+    ///   strong-light effect; a dark room shouldn't wash the screen).
     /// - `wheelDefinition` is the level itself: below 0.5 the wheel's
     ///   seams/rim flatten (dark room, flatter hardware), above 0.5
     ///   they sharpen. The wheel consumption scales so 0.5 = today's
@@ -113,18 +118,21 @@ enum Ambient {
     ///
     /// - Parameters:
     ///   - level: ambient estimate, 0…1 (values outside are clamped).
-    ///   - enabled: the Ambient Light setting; false forces the neutral
-    ///     output so OFF renders the pre-feature look.
+    ///   - enabled: the Ambient Light setting; false forces the
+    ///     pre-feature look (no glare/sheen, neutral wheel detail).
     /// - Returns: clamped lighting components.
     static func lighting(level: Double, enabled: Bool) -> AmbientLighting {
-        let l = enabled ? clamped(level) : neutralLevel
+        guard enabled else {
+            return AmbientLighting(glare: 0, washout: 0, wheelDefinition: neutralLevel, sheen: 0)
+        }
+        let l = clamped(level)
         // Bright-room excess: 0 at/below neutral, 1 at full brightness.
         let bright = max(0, 2 * (l - neutralLevel))
         return AmbientLighting(
-            glare: bright,
+            glare: l,
             washout: bright,
             wheelDefinition: l,
-            sheen: bright
+            sheen: l
         )
     }
 

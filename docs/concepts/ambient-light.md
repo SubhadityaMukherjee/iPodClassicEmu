@@ -58,13 +58,25 @@ class is only the thin, main-actor state holder.
 ## The mapping contract
 
 `Ambient.lighting(level:enabled:)` returns opacity-scale components
-(glare, washout, wheelDefinition, sheen) with one non-negotiable
-property: **the neutral level 0.5 — and the feature switched off —
-render exactly the pre-feature look.** The project's visuals are
-user-tuned; ambient light only *adds* overlays (white glass glare,
-washout, sheen) and scales detail-layer opacities (wheel seams, inset
-rim) around a multiplier of exactly 1.0 at neutral. Bright rooms add
-light; dark rooms flatten the wheel's detail; nothing at 0.5 changes.
+(glare, washout, wheelDefinition, sheen). The project's visuals are
+user-tuned, so the one non-negotiable is: **the feature switched off
+renders exactly the pre-feature look** (no additive overlays, wheel
+detail multiplier exactly 1.0). With it on:
+
+- `glare` and `sheen` are **bilateral** — they track the level itself:
+  glass and metal reflect in *any* light, so the midpoint already shows
+  a midline reflection and sunlight shows a strong one. (They were
+  bright-room-only at first, which read as "it does nothing" in the
+  black theme's median room — changed 2026-12-06.)
+- `washout` is **bright-only** — LCD contrast loss is genuinely a
+  strong-light effect; a dark room must not wash the screen.
+- `wheelDefinition` is the level itself: dark rooms flatten the
+  seams/rim (multiplier 0.55), bright rooms sharpen them (1.45), and
+  0.5 is exactly today's tuned opacities.
+
+Everything stays additive-overlay-only (white glare, washout, sheen) or
+detail-opacity scaling — no layout, no repositioning, no recoloring of
+the tuned base.
 
 ## Trade-offs
 

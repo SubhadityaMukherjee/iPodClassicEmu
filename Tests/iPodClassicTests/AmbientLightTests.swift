@@ -10,23 +10,27 @@ final class AmbientLightTests: XCTestCase {
 
     // MARK: Pure mapping
 
-    /// Neutral level: no effect — the additive components sit at zero
-    /// and the wheel-definition at its 0.5 (multiplier exactly 1.0), so
-    /// the device renders the pre-feature look.
+    /// Neutral level: the midline look — bilateral components (glare,
+    /// sheen) at 0.5, washout 0 (bright-only), wheel-definition 0.5
+    /// (multiplier exactly 1.0). Bilateral since 2026-12-06: glass and
+    /// metal reflect in any light, so the midpoint shows a midline
+    /// reflection rather than none (a bright-only curve made the black
+    /// theme look dead in a median room).
     func testMappingNeutralAtMidpoint() {
         let neutral = Ambient.lighting(level: 0.5, enabled: true)
         XCTAssertEqual(
             neutral,
-            AmbientLighting(glare: 0, washout: 0, wheelDefinition: 0.5, sheen: 0)
+            AmbientLighting(glare: 0.5, washout: 0, wheelDefinition: 0.5, sheen: 0.5)
         )
     }
 
-    /// Disabled → neutral, regardless of the level: turning the feature
-    /// off must render exactly the same as the neutral midpoint.
-    func testMappingDisabledIsNeutral() {
-        let neutral = Ambient.lighting(level: 0.5, enabled: true)
+    /// Disabled → the pre-feature look (no additive light, neutral wheel
+    /// detail), regardless of the level: turning the feature off must
+    /// render exactly what shipped before the feature existed.
+    func testMappingDisabledIsPreFeature() {
+        let off = AmbientLighting(glare: 0, washout: 0, wheelDefinition: 0.5, sheen: 0)
         for l in stride(from: 0.0, through: 1.0, by: 0.25) {
-            XCTAssertEqual(Ambient.lighting(level: l, enabled: false), neutral)
+            XCTAssertEqual(Ambient.lighting(level: l, enabled: false), off)
         }
     }
 

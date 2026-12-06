@@ -176,23 +176,24 @@ private struct WheelFace: View {
                 }
             }
 
-            // Silver only: a faint specular sweep — room light glancing
-            // off polished metal. The black face is matte: no specular
-            // there. Drawn last so the light sits over the printed
-            // labels, like real surface light.
-            if t == 1 {
-                LinearGradient(
-                    stops: [
-                        .init(color: .white.opacity(0.08 * lighting.sheen), location: 0),
-                        .init(color: .white.opacity(0.032 * lighting.sheen), location: 0.4),
-                        .init(color: .white.opacity(0), location: 0.75),
-                    ],
-                    startPoint: UnitPoint(x: 0.15, y: 0),
-                    endPoint: UnitPoint(x: 0.85, y: 1)
-                )
-                .clipShape(Circle())
-                .allowsHitTesting(false)
-            }
+            // Specular sweep — room light glancing off the face. Silver
+            // (t==1) is polished metal: a clear sweep. The black face is
+            // matte anodized: it still catches light, at ~40% of the
+            // silver intensity (a bright-only, silver-only sweep left
+            // the black theme visibly inert in a median room — user
+            // feedback 2026-12-06). Drawn last so the light sits over
+            // the printed labels, like real surface light.
+            LinearGradient(
+                stops: [
+                    .init(color: .white.opacity((t == 1 ? 0.08 : 0.032) * lighting.sheen), location: 0),
+                    .init(color: .white.opacity((t == 1 ? 0.032 : 0.013) * lighting.sheen), location: 0.4),
+                    .init(color: .white.opacity(0), location: 0.75),
+                ],
+                startPoint: UnitPoint(x: 0.15, y: 0),
+                endPoint: UnitPoint(x: 0.85, y: 1)
+            )
+            .clipShape(Circle())
+            .allowsHitTesting(false)
         }
         // The 2 s ambient samples glide over a second instead of
         // stepping the seams/rim/specular.
