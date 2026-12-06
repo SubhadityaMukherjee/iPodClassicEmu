@@ -330,8 +330,19 @@ final class WheelCoordinator {
     ///   - center: wheel center in view coordinates.
     ///   - radius: wheel radius in points.
     func touchChanged(_ value: DragGesture.Value, center: CGPoint, radius: CGFloat) {
+        touchChanged(at: value.location, center: center, radius: radius)
+    }
+
+    /// Point-based touch lifecycle entry — the seam unit tests drive,
+    /// because `DragGesture.Value` cannot be constructed outside a real
+    /// gesture. Same state machine as the DragGesture version.
+    ///
+    /// - Parameters:
+    ///   - point: touch location in view coordinates.
+    ///   - center: wheel center in view coordinates.
+    ///   - radius: wheel radius in points.
+    func touchChanged(at point: CGPoint, center: CGPoint, radius: CGFloat) {
         guard let send else { return }
-        let point = value.location
         let dx = Double(point.x - center.x)
         let dy = Double(point.y - center.y)
         let r = sqrt(dx * dx + dy * dy)
@@ -379,6 +390,13 @@ final class WheelCoordinator {
     ///   - center: unused (see `value`).
     ///   - radius: unused (see `value`).
     func touchEnded(_ value: DragGesture.Value, center: CGPoint, radius: CGFloat) {
+        endTouch()
+    }
+
+    /// Point-based lift — the seam unit tests drive (see
+    /// `touchChanged(at:center:radius:)`); the drag gesture forwards
+    /// here because the lift needs no location.
+    func endTouch() {
         guard let send else { return }
         let duration = Date().timeIntervalSince(touchStart)
         cancelHold()

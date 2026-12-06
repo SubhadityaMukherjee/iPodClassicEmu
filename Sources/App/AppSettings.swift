@@ -14,7 +14,22 @@ final class AppSettings: ObservableObject {
     static let shared = AppSettings()
 
     /// Standard user defaults, kept as a one-letter shorthand below.
-    private let d = UserDefaults.standard
+    private let d: UserDefaults
+
+    /// Creates a settings view over a defaults store.
+    ///
+    /// The default parameter covers the app (the shared singleton over
+    /// `.standard`); unit tests inject a private `UserDefaults(suiteName:)`
+    /// so they never touch the simulator's accumulated app domain — a
+    /// hosted test run shares that domain with the LIVE app, where
+    /// stale keys from earlier runs made remove-then-read assertions
+    /// racy (the same class of problem as the documented stale-sim-
+    /// defaults gotcha). Same seam pattern as `RecentActivity`.
+    ///
+    /// - Parameter defaults: the backing store.
+    init(defaults: UserDefaults = .standard) {
+        self.d = defaults
+    }
 
     /// Reads a Bool, returning `def` when the key is unset (first launch).
     private func bool(_ key: String, _ def: Bool) -> Bool { d.object(forKey: key) as? Bool ?? def }
@@ -60,13 +75,19 @@ final class AppSettings: ObservableObject {
     var crtEnabled: Bool {
         get { bool(K.crt, true) } set { objectWillChange.send(); store(newValue, K.crt) }
     }
-    /// Scanline intensity 0–3 (off, subtle, medium, strong).
+    /// Scanline intensity 0–3 (off, subtle, medium, strong). Clamped at
+    /// the read boundary (UserDefaults is untrusted input — a stale
+    /// out-of-range value must not silently fall into a different
+    /// intensity branch: a stored 7 used to render "medium" via
+    /// CRTOverlay's default case instead of "strong") and on write.
     var scanlineIntensity: Int {
-        get { int(K.scanlines, 2) } set { objectWillChange.send(); store(newValue, K.scanlines) }
+        get { min(3, max(0, int(K.scanlines, 2))) } set { objectWillChange.send(); store(min(3, max(0, newValue)), K.scanlines) }
     }
-    /// Seconds of inactivity before the screen dims; 0 = never.
+    /// Seconds of inactivity before the screen dims; 0 = never. Never
+    /// negative on read or write — a negative would make every heartbeat
+    /// read as "already dimmed".
     var dimAfterSeconds: Int {
-        get { int(K.dimAfter, 0) } set { objectWillChange.send(); store(newValue, K.dimAfter) }
+        get { max(0, int(K.dimAfter, 0)) } set { objectWillChange.send(); store(max(0, newValue), K.dimAfter) }
     }
     /// Ambient-light rendering on/off: the device's fake lighting (LCD
     /// glass glare, wheel sheen, body specular) reacts to room
@@ -95,11 +116,16 @@ final class AppSettings: ObservableObject {
         objectWillChange.send()
         store(name, K.audiobookVoicePrefix + engine)
     }
-    /// Playback speed; index into AudiobookModel.speeds.
-    /// Read-aloud speed; index into AudiobookModel.speeds.
+    /// Read-aloud speed index, clamped into `AudiobookModel.speeds` at
+    /// the read boundary AND on write (the model WRAPS when cycling in
+    /// the panel, but a stale stored index must never subscript out of
+    /// range at restore time).
     var audiobookSpeedIndex: Int {
-        get { int(K.audiobookSpeed, 1) }
-        set { objectWillChange.send(); store(newValue, K.audiobookSpeed) }
+        get { min(max(0, int(K.audiobookSpeed, 1)), AudiobookModel.speeds.count - 1) }
+        set {
+            objectWillChange.send()
+            store(min(max(0, newValue), AudiobookModel.speeds.count - 1), K.audiobookSpeed)
+        }
     }
 
     // MARK: Clickwheel
@@ -109,12 +135,15 @@ final class AppSettings: ObservableObject {
         get { bool(K.haptics, true) } set { objectWillChange.send(); store(newValue, K.haptics) }
     }
     /// Scroll-tick haptic strength: 0 off, 1 light, 2 medium, 3 strong.
+    /// Clamped at read (UserDefaults is untrusted — `WheelFeedback`
+    /// indexes its intensity table with this value) and on write.
     var scrollingHaptics: Int {
-        get { int(K.scrollHaptics, 3) } set { objectWillChange.send(); store(newValue, K.scrollHaptics) }
+        get { min(3, max(0, int(K.scrollHaptics, 3))) } set { objectWillChange.send(); store(min(3, max(0, newValue)), K.scrollHaptics) }
     }
-    /// Button-press haptic strength: 0 light, 1 medium, 2 heavy.
+    /// Button-press haptic strength: 0 light, 1 medium, 2 heavy. Clamped
+    /// at read and write like its siblings.
     var buttonHaptics: Int {
-        get { int(K.buttonHaptics, 2) } set { objectWillChange.send(); store(newValue, K.buttonHaptics) }
+        get { min(2, max(0, int(K.buttonHaptics, 2))) } set { objectWillChange.send(); store(min(2, max(0, newValue)), K.buttonHaptics) }
     }
     /// Audible click on each wheel detent.
     var tickSounds: Bool {
@@ -140,9 +169,9 @@ final class AppSettings: ObservableObject {
     var shuffle: Bool {
         get { bool(K.shuffle, false) } set { objectWillChange.send(); store(newValue, K.shuffle) }
     }
-    /// 0 off, 1 all, 2 one.
+    /// 0 off, 1 all, 2 one. Clamped at read and write.
     var repeatMode: Int {
-        get { int(K.repeatMode, 0) } set { objectWillChange.send(); store(newValue, K.repeatMode) }
+        get { min(2, max(0, int(K.repeatMode, 0))) } set { objectWillChange.send(); store(min(2, max(0, newValue)), K.repeatMode) }
     }
     /// Volume change per wheel tick, in 0…1 volume units.
     var volumeStep: Double {
@@ -151,13 +180,17 @@ final class AppSettings: ObservableObject {
 
     // MARK: Camera
 
-    /// 0 off, 1 on, 2 auto.
+    /// 0 off, 1 on, 2 auto. Clamped at read and write.
     var cameraFlash: Int {
-        get { int(K.cameraFlash, 2) } set { objectWillChange.send(); store(newValue, K.cameraFlash) }
+        get { min(2, max(0, int(K.cameraFlash, 2))) } set { objectWillChange.send(); store(min(2, max(0, newValue)), K.cameraFlash) }
     }
     /// Selected capture aspect ratio; index into `aspectRatios`.
+    /// Clamped into the list at read AND write so a stale index can
+    /// never subscript the ratio table out of range (the QA hook and
+    /// the viewfinder both index with this).
     var cameraAspectIndex: Int {
-        get { int(K.cameraAspect, 0) } set { objectWillChange.send(); store(newValue, K.cameraAspect) }
+        get { min(max(0, int(K.cameraAspect, 0)), Self.aspectRatios.count - 1) }
+        set { objectWillChange.send(); store(min(max(0, newValue), Self.aspectRatios.count - 1), K.cameraAspect) }
     }
     /// True when the front lens is selected (persisted as the Int 0/1).
     var cameraFront: Bool {
@@ -172,8 +205,9 @@ final class AppSettings: ObservableObject {
     // MARK: Text size
 
     /// 0 small, 1 standard, 2 large — scales menu text and row heights.
+    /// Clamped at read and write; `fontLabels` is indexed by this value.
     var fontScale: Int {
-        get { int(K.fontScale, 0) } set { objectWillChange.send(); store(min(2, max(0, newValue)), K.fontScale) }
+        get { min(2, max(0, int(K.fontScale, 0))) } set { objectWillChange.send(); store(min(2, max(0, newValue)), K.fontScale) }
     }
     /// Display names for the three text sizes.
     static let fontLabels = ["Small", "Standard", "Large"]
@@ -187,24 +221,28 @@ final class AppSettings: ObservableObject {
 
     // MARK: Notes
 
-    /// Note editor text size in points (11…24).
+    /// Note editor text size in points (11…24). Clamped at read and
+    /// write.
     var noteFontSize: Int {
-        get { int(K.noteFont, 14) } set { objectWillChange.send(); store(min(24, max(11, newValue)), K.noteFont) }
+        get { min(24, max(11, int(K.noteFont, 14))) } set { objectWillChange.send(); store(min(24, max(11, newValue)), K.noteFont) }
     }
 
     // MARK: Music sorting
 
     /// Sort order for the Songs list: 0 Title, 1 Artist, 2 Duration, 3 Recently Added.
+    /// Clamped at read and write.
     var songSort: Int {
-        get { int(K.songSort, 0) } set { objectWillChange.send(); store(min(3, max(0, newValue)), K.songSort) }
+        get { min(3, max(0, int(K.songSort, 0))) } set { objectWillChange.send(); store(min(3, max(0, newValue)), K.songSort) }
     }
     /// Sort order for the Albums list: 0 Title, 1 Artist, 2 Recently Added.
+    /// Clamped at read and write.
     var albumSort: Int {
-        get { int(K.albumSort, 0) } set { objectWillChange.send(); store(min(2, max(0, newValue)), K.albumSort) }
+        get { min(2, max(0, int(K.albumSort, 0))) } set { objectWillChange.send(); store(min(2, max(0, newValue)), K.albumSort) }
     }
 
-    /// Device theme: 0 black, 1 silver.
+    /// Device theme: 0 black, 1 silver. Clamped at read and write —
+    /// Theme's color tables are indexed by this value.
     var theme: Int {
-        get { int(K.theme, 0) } set { objectWillChange.send(); store(min(1, max(0, newValue)), K.theme) }
+        get { min(1, max(0, int(K.theme, 0))) } set { objectWillChange.send(); store(min(1, max(0, newValue)), K.theme) }
     }
 }
