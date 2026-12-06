@@ -564,13 +564,20 @@ struct MusicListScreen: View {
 
     /// Activates the highlighted entry: pushes the matching detail screen,
     /// or (Songs) plays from that track and pushes Now Playing.
+    ///
+    /// Artists/genres/playlists resolve through the SAME cached menu
+    /// rows the list renders — resolving through a re-sorted copy of the
+    /// underlying collection drifted from the rendered order for
+    /// accented names (localized collation sorts "Édith" before
+    /// "Zebra", plain comparison after), opening a different entry than
+    /// the one highlighted.
     private func selectEntry(at idx: Int) {
         guard idx >= 0 else { return }
         switch kind {
         case .artists:
-            let artists = model.music.artists.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            guard artists.indices.contains(idx) else { return }
-            model.push(.artistDetail(artists[idx].id.rawValue))
+            let rows = model.music.artistsMenuItems()
+            guard rows.indices.contains(idx) else { return }
+            model.push(.artistDetail(rows[idx].id))
         case .albums:
             let albums = sortedAlbums
             guard albums.indices.contains(idx) else { return }
@@ -581,13 +588,13 @@ struct MusicListScreen: View {
             model.player.play(songs, startingAt: idx)
             model.push(.nowPlaying)
         case .genres:
-            let genres = model.music.genres.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
-            guard genres.indices.contains(idx) else { return }
-            model.push(.genreAlbums(genres[idx]))
+            let rows = model.music.genresMenuItems()
+            guard rows.indices.contains(idx) else { return }
+            model.push(.genreAlbums(rows[idx].id))
         case .playlists:
-            let playlists = model.music.playlists.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            guard playlists.indices.contains(idx) else { return }
-            model.push(.playlistDetail(playlists[idx].id.rawValue))
+            let rows = model.music.playlistsMenuItems()
+            guard rows.indices.contains(idx) else { return }
+            model.push(.playlistDetail(rows[idx].id))
         case .recent:
             let albums = model.music.recentlyAdded
             guard albums.indices.contains(idx) else { return }
@@ -696,24 +703,44 @@ struct ArtistSearchScreen: View {
     /// ArtistDetailScreen).
     @State private var songs: [Song] = []
 
-    /// Ranked title matches within the artist; album title as fallback.
-    private var results: [Song] {
+    /// Ranks the artist's songs for `query`: title-prefix matches first,
+    /// then title-contains, then album-title matches. Each tier keeps the
+    /// input order, a song lands in its highest tier only (no
+    /// duplicates), and the query is trimmed + case-insensitive. Static
+    /// + closure-based so the tier ladder is unit-testable — MusicKit
+    /// `Song`s can't be constructed in tests, so the live `results` path
+    /// isn't reachable from the unit target.
+    /// - Parameters:
+    ///   - items: The songs being ranked (the artist's songs).
+    ///   - query: Raw query text (leading/trailing whitespace ignored).
+    ///   - title: Reads an item's title.
+    ///   - album: Reads an item's album title (nil allowed).
+    /// - Returns: Matches in rank order, or [] for an empty/blank query.
+    nonisolated static func rankedMatches<Item>(
+        _ items: [Item], query: String,
+        title: (Item) -> String, album: (Item) -> String?
+    ) -> [Item] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty else { return [] }
-        var titleStart: [Song] = []
-        var titleContains: [Song] = []
-        var albumMatch: [Song] = []
-        for s in songs {
-            let t = s.title.lowercased()
+        var titleStart: [Item] = []
+        var titleContains: [Item] = []
+        var albumMatch: [Item] = []
+        for item in items {
+            let t = title(item).lowercased()
             if t.hasPrefix(q) {
-                titleStart.append(s)
+                titleStart.append(item)
             } else if t.contains(q) {
-                titleContains.append(s)
-            } else if (s.albumTitle ?? "").lowercased().contains(q) {
-                albumMatch.append(s)
+                titleContains.append(item)
+            } else if (album(item) ?? "").lowercased().contains(q) {
+                albumMatch.append(item)
             }
         }
         return titleStart + titleContains + albumMatch
+    }
+
+    /// Ranked title matches within the artist; album title as fallback.
+    private var results: [Song] {
+        Self.rankedMatches(songs, query: query, title: { $0.title }, album: { $0.albumTitle })
     }
 
     /// Search field above the ranked results; focus is delayed until the

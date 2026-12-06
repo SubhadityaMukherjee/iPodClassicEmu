@@ -404,6 +404,24 @@ final class MusicService {
         return list
     }
 
+    /// Re-orders fetched songs into the persisted ID order (the restore
+    /// path's ordering rules, extracted so they're unit-testable —
+    /// MusicKit requests can't run in the no-host unit target): missing
+    /// IDs drop out (the song left the library) and repeated IDs keep
+    /// their multiplicity (a song can legitimately sit in the queue
+    /// twice after Add to Queue).
+    /// - Parameters:
+    ///   - fetched: Songs the library request returned, any order.
+    ///   - ids: Persisted queue IDs in play order.
+    ///   - id: Reads an item's raw ID.
+    /// - Returns: `fetched` re-ordered to `ids`, minus unfound IDs.
+    nonisolated static func orderedByID<Item>(
+        _ fetched: [Item], ids: [String], id: (Item) -> String
+    ) -> [Item] {
+        let byID = Dictionary(fetched.map { (id($0), $0) }, uniquingKeysWith: { first, _ in first })
+        return ids.compactMap { byID[$0] }
+    }
+
     /// Fetches library songs by ID, preserving the given order (playback
     /// restore reads persisted IDs at launch — Song objects can't be
     /// constructed app-side, and the full library may not be cached yet).
@@ -412,8 +430,7 @@ final class MusicService {
         var req = MusicLibraryRequest<Song>()
         req.filter(matching: \.id, memberOf: ids.map { MusicItemID(rawValue: $0) })
         let fetched = (try? await req.response().items.compactMap { $0 }) ?? []
-        let byID = Dictionary(fetched.map { ($0.id.rawValue, $0) }, uniquingKeysWith: { a, _ in a })
-        return ids.compactMap { byID[$0] }
+        return Self.orderedByID(fetched, ids: ids, id: { $0.id.rawValue })
     }
 
     /// Distinct genre names across all cached albums, alphabetized.

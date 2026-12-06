@@ -115,6 +115,28 @@ final class PlayerModel {
         play(shuffled, startingAt: 0)
     }
 
+    /// Index in `items` of the queue entry MusicKit says is current: an
+    /// exact title+artist match wins (song titles repeat across
+    /// artists), then the first title-only match (the entry's artist
+    /// string can differ from the queue's credit, e.g. "Feat." forms).
+    /// Static + closure-based so the matching ladder is unit-testable —
+    /// the live path needs a playing MusicKit queue.
+    /// - Parameters:
+    ///   - title: Current entry's title.
+    ///   - artist: Current entry's subtitle (empty when MusicKit omits
+    ///     it — then only the title-only pass can match).
+    ///   - items: The bookkeeping queue.
+    ///   - itemTitle: Reads an item's title.
+    ///   - itemArtist: Reads an item's artist.
+    /// - Returns: The best matching index, or nil when nothing matches.
+    nonisolated static func currentEntryIndex<Item>(
+        title: String, artist: String, in items: [Item],
+        itemTitle: (Item) -> String, itemArtist: (Item) -> String
+    ) -> Int? {
+        items.firstIndex { itemTitle($0) == title && itemArtist($0) == artist }
+            ?? items.firstIndex { itemTitle($0) == title }
+    }
+
     /// Reconciles the UI bookkeeping with what's actually playing.
     ///
     /// Entries churn their IDs while MusicKit resolves them (transient →
@@ -125,8 +147,10 @@ final class PlayerModel {
         guard let current = player.queue.currentEntry else { return }
         let title = current.title
         let artist = current.subtitle ?? ""
-        let qi = queue.firstIndex { $0.title == title && $0.artistName == artist }
-            ?? queue.firstIndex { $0.title == title }
+        let qi = Self.currentEntryIndex(
+            title: title, artist: artist, in: queue,
+            itemTitle: { $0.title }, itemArtist: { $0.artistName }
+        )
         guard let qi, qi != queueIndex else { return }
         queueIndex = qi
         playbackTime = player.playbackTime
@@ -177,18 +201,52 @@ final class PlayerModel {
         case end   // after everything already queued
     }
 
+    /// Where a queue-add lands in the bookkeeping queue (the insertion
+    /// semantics behind "Play Next" / "Add to Queue"): `.next` inserts
+    /// right after the current entry, `.end` appends. Pure static so the
+    /// placement is unit-testable — `Song` values can't be constructed
+    /// app-side, which makes `addToQueue` itself unreachable from the
+    /// unit-test target.
+    /// - Parameters:
+    ///   - item: The queued item (a `Song` in production).
+    ///   - mode: `.next` for Play Next, `.end` for Add to Queue.
+    ///   - items: The bookkeeping queue in play order.
+    ///   - currentIndex: Index into `items` of the entry believed current.
+    /// - Returns: `items` with the addition applied at the mode's spot.
+    nonisolated static func inserted<Item>(
+        _ item: Item, mode: QueueAddMode, into items: [Item], currentIndex: Int
+    ) -> [Item] {
+        switch mode {
+        case .next:
+            // `min` clamps "after the current entry" to a plain append
+            // when the current entry is the queue's last — the same
+            // position MusicKit's `.afterCurrentEntry` lands on there.
+            var out = items
+            out.insert(item, at: min(currentIndex + 1, out.count))
+            return out
+        case .end:
+            return items + [item]
+        }
+    }
+
     /// Adds a song to the queue: `.next` plays right after the current
     /// one, `.end` queues behind everything already up next.
-    /// Returns false when nothing is playing (no queue to attach to).
+    /// Returns false when no queue exists (nothing to attach to).
+    ///
+    /// Guards on the QUEUE, not on `isPlaying`: a restored session is
+    /// armed PAUSED by design, and a manual pause keeps the queue —
+    /// both are legitimate "Up Next lists songs" states where Play
+    /// Next / Add to Queue must keep working. The old `isPlaying` guard
+    /// refused them ("Nothing Playing" toast while Up Next was visibly
+    /// populated).
+    /// - Parameter song: The song to queue.
+    /// - Parameter mode: `.next` (Play Next) or `.end` (Add to Queue).
     @discardableResult
     func addToQueue(_ song: Song, mode: QueueAddMode = .next) -> Bool {
-        guard isPlaying else { return false }
+        guard !queue.isEmpty else { return false }
         // Mirror the addition into the bookkeeping queue so a saved
         // session keeps it (the real insert happens MusicKit-side).
-        switch mode {
-        case .next: queue.insert(song, at: min(queueIndex + 1, queue.count))
-        case .end: queue.append(song)
-        }
+        queue = Self.inserted(song, mode: mode, into: queue, currentIndex: queueIndex)
         Task {
             try? await player.queue.insert(
                 song,
@@ -297,7 +355,12 @@ final class PlayerModel {
         queue = songs
         queueIndex = min(max(0, index), songs.count - 1)
         guard let start = currentSong else { return }
-        playbackTime = min(max(0, time), start.duration ?? 0)
+        // Clamp the saved position into the track's duration — but a
+        // NIL duration (rare, but MusicKit allows it) must not zero the
+        // position: songs without a known duration restored at 0 and
+        // silently lost the listener's place. With no duration to clamp
+        // against, keep the saved offset as-is.
+        playbackTime = start.duration.map { min(max(0, time), $0) } ?? max(0, time)
         player.queue = ApplicationMusicPlayer.Queue(for: songs, startingAt: start)
         player.playbackTime = playbackTime
     }
