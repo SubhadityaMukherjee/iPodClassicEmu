@@ -43,9 +43,20 @@ struct CameraScreen: View {
     /// The aspect-cropped, effect-tinted live preview (or the no-camera
     /// prompt) with the status/hint overlay and flash, toast, and options
     /// layers on top; claims the camera on appear and releases it on exit.
+    /// True while this screen is the TOP of the nav stack (set by
+    /// ScreenRouter). Covered ≠ disappeared: the router keeps stacked
+    /// routes mounted for state, so `onDisappear` only fires on POP —
+    /// a covered camera must pause itself through this flag.
+    @Environment(\.acceptsWheelInput) private var onTop
+
     var body: some View {
         ZStack {
-            if model.camera.deviceAvailable {
+            // Live preview exists ONLY while on top: pushing a screen
+            // over a live AVCaptureVideoPreviewLayer deadlocked main on
+            // device (frozen viewfinder, all input dead — the sim's
+            // no-camera prompt never exercised this). Covered → detach
+            // the layer + stop the session; popping back re-mounts.
+            if model.camera.deviceAvailable, onTop {
                 // Aspect-cropped live preview: resizing with the ratio so
                 // changing 1:1/4:3/16:9 visibly reframes the view. The chosen
                 // effect tints the preview (and is baked into photos).
@@ -112,6 +123,17 @@ struct CameraScreen: View {
             model.transportClaimedByScreen = false
             if model.camera.isRecording { model.camera.stopRecording() }
             model.camera.stop()
+        }
+        // Covered (pushed over, still mounted): pause the session; the
+        // preview layer is already gone via `if … onTop`. Uncovered (pop
+        // back): restart it. Both calls are idempotent.
+        .onChange(of: onTop) { _, isTop in
+            if isTop {
+                model.camera.start()
+            } else {
+                if model.camera.isRecording { model.camera.stopRecording() }
+                model.camera.stop()
+            }
         }
     }
 

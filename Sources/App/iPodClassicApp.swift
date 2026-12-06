@@ -58,7 +58,6 @@ struct iPodClassicApp: App {
             forName: UIApplication.willTerminateNotification,
             object: nil, queue: .main
         ) { _ in sessionPlayer.saveSession() }
-
         // Apple's artwork CDN serves long-lived cache headers, but the
         // default shared URLCache is tiny — album grids re-downloaded
         // covers on every scroll round-trip and relaunch. Give it room
@@ -72,6 +71,44 @@ struct iPodClassicApp: App {
         TimerNotifications.configureDelegate()
         AppModelRouter.shared.model = self.model
         UIDevice.current.isBatteryMonitoringEnabled = true
+
+        // QA hook: QA_HEARTBEAT=1 starts a background-thread heartbeat
+        // (Documents/.heartbeat.log, 0.5 s ticks + a main-response
+        // probe). If main ever deadlocks, background ticks CONTINUE
+        // while the main-alive lines stop — the file then proves
+        // "process alive, main stuck" with a timeline (2026-12-06: the
+        // camera→photos push froze the phone; the sim couldn't
+        // reproduce it and there was no on-device evidence). Runs AFTER
+        // all stored properties are initialized — `self` is off limits
+        // before that.
+        if ProcessInfo.processInfo.environment["QA_HEARTBEAT"] == "1" {
+            startHeartbeatDiagnostic()
+        }
+    }
+
+    /// QA_HEARTBEAT=1 diagnostic: a Foundation thread appends
+    /// `tick <date>` to `Documents/.heartbeat.log` every 0.5 s, and each
+    /// tick also schedules a `main-alive <date>` write onto the main
+    /// queue. A healthy app logs both; a main-thread deadlock keeps the
+    /// ticks coming while the main-alive lines stop — proof of a stuck
+    /// main with a timeline, pulled via `devicectl copy`.
+    private func startHeartbeatDiagnostic() {
+        Thread.detachNewThread {
+            let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent(".heartbeat.log")
+            FileManager.default.createFile(atPath: url.path, contents: nil)
+            let handle = try? FileHandle(forWritingTo: url)
+            guard let handle else { return }
+            handle.seekToEndOfFile()
+            while true {
+                let stamp = ISO8601DateFormatter().string(from: Date())
+                handle.write(Data("tick \(stamp)\n".utf8))
+                DispatchQueue.main.async {
+                    handle.write(Data("main-alive \(ISO8601DateFormatter().string(from: Date()))\n".utf8))
+                }
+                Thread.sleep(forTimeInterval: 0.5)
+            }
+        }
     }
 
     /// The single window: the full-device iPod UI plus scene-phase
