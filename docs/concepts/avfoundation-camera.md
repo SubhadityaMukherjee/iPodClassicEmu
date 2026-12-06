@@ -77,6 +77,38 @@ handler fires a torch-off before the pop.
   the music player — the one screen that overrides the global transport
   rule.
 
+## The orientation trap: stills are rotated, buffers are not
+
+A portrait still from the back lens arrives as a **sensor-landscape
+buffer** with the display orientation carried in the image's EXIF
+(`UIImage.imageOrientation == .right`): `image.size` is already swapped
+to the display geometry, but `image.cgImage` never is. Post-processing
+that mixes the two spaces — cropping a rect computed from `size` out of
+`cgImage` — silently saves a portrait photo for a landscape viewfinder
+(this shipped: a 16:9 shot framed horizontally saved as a vertical
+photo, while 1:1 looked fine because squares survive rotation).
+
+The pipeline in `CameraCapture.processedStill`:
+
+1. **Normalize** — draw once through `UIGraphicsImageRenderer`, which
+   bakes the orientation into upright pixels (and applies the front
+   lens's horizontal mirror so selfies save as composed on the mirrored
+   preview).
+2. **Center-crop** the upright pixels to the framing ratio — the same
+   centered band the preview's `resizeAspectFill` shows.
+
+Recording video is the same trap with a different fix: the movie
+output's connection gets `videoRotationAngle = 90` (the app is
+portrait-locked), which lands in the QuickTime track matrix — without
+it, portrait clips play sideways. `videoOrientation` (the old API) is
+deprecated since iOS 17; only 0/90/180/270 are legal values, and
+mirroring (`isVideoMirrored`) is how a front-lens clip matches the
+preview.
+
+Unit tests for all of this build synthetic images at every EXIF
+orientation (`CameraCaptureTests`); the real-photon verification is the
+`QA_CAMERA=1` device hook, because the simulator has no camera.
+
 ## Where to look
 
 - `Sources/Features/Camera/CameraModel.swift` — session pipeline.

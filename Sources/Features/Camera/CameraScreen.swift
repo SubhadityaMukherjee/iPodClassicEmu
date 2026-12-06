@@ -30,6 +30,8 @@ struct CameraScreen: View {
     /// held (the track-scrub repeat) — flipping on each repeat toggles the
     /// lens back and forth, so only one flip lands per hold.
     @State private var lastFlipAt = Date.distantPast
+    /// Guards the QA_CAMERA auto-capture sequence against re-appear runs.
+    @State private var qaCameraStarted = false
 
     /// The active aspect ratio (display label + width/height) resolved
     /// from the persisted index, clamped so a stale stored index can't
@@ -94,6 +96,17 @@ struct CameraScreen: View {
             model.transportClaimedByScreen = true
             model.camera.configureIfNeeded()
             model.camera.start()
+            // QA hooks: CAMERA_RATIO pins the aspect index (viewfinder
+            // screenshots per ratio); QA_CAMERA=1 auto-captures one still
+            // per ratio and records the outcome (see runCameraQA).
+            if let raw = ProcessInfo.processInfo.environment["CAMERA_RATIO"],
+               let idx = Int(raw) {
+                settings.cameraAspectIndex = min(max(0, idx), AppSettings.aspectRatios.count - 1)
+            }
+            if ProcessInfo.processInfo.environment["QA_CAMERA"] == "1" && !qaCameraStarted {
+                qaCameraStarted = true
+                runCameraQA()
+            }
         }
         .onDisappear {
             model.transportClaimedByScreen = false
@@ -310,11 +323,12 @@ struct CameraScreen: View {
 
     /// Center press in photo mode: the full capture pipeline.
     ///
-    /// Plays the flash blink, captures, center-crops to the active aspect
-    /// ratio, bakes in the selected photo effect, saves to the library,
-    /// and toasts the result. A failed save (typically a missing
-    /// photo-add permission) is silent — the shot isn't kept anywhere
-    /// else, so it is lost.
+    /// Plays the flash blink, captures, processes to an upright
+    /// image cropped to the active aspect ratio (mirrored for the front
+    /// lens so the save matches the mirrored viewfinder), bakes in the
+    /// selected photo effect, saves to the library, and toasts the
+    /// result. A failed save (typically a missing photo-add permission)
+    /// is silent — the shot isn't kept anywhere else, so it is lost.
     private func capturePhoto() {
         let flash = flashModes[min(settings.cameraFlash, 2)].1
         withAnimation(.easeOut(duration: 0.06)) { flashOverlay = true }
@@ -324,8 +338,11 @@ struct CameraScreen: View {
 
         Task {
             guard let raw = await model.camera.capture(flashMode: flash) else { return }
-            let cropped = CameraCapture.crop(raw, toRatio: aspect.value)
-            let processed = model.camera.effect.apply(to: cropped)
+            let processed = model.camera.effect.apply(
+                to: CameraCapture.processedStill(
+                    raw, ratio: aspect.value, mirrored: model.camera.isFront
+                )
+            )
             do {
                 try await model.photos.saveToLibrary(processed)
                 recordToast = model.camera.effect == .none ? "Saved to Photos" : "Saved · \(model.camera.effect.rawValue)"
@@ -336,6 +353,56 @@ struct CameraScreen: View {
             } catch {
                 // Saving failed (likely missing photo permission); photo lost silently.
             }
+        }
+    }
+
+    /// QA_CAMERA=1 device verification: the simulator has no camera, so
+    /// the WYSIWYG framing pipeline can only be exercised with real
+    /// photons. Captures one still per aspect ratio in sequence (flash
+    /// off, no library writes so the user's roll stays clean), saves each
+    /// processed PNG into Documents, and appends one result line per
+    /// ratio to Documents/qa_status.txt — pull both off the device with
+    /// `devicectl device copy from` and assert the saved photo is
+    /// landscape/portrait exactly as framed.
+    private func runCameraQA() {
+        Task { @MainActor in
+            // startRunning() takes ~0.5–1 s on device; wait for photons.
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            let statusURL = docs.appendingPathComponent("qa_status.txt")
+            /// Appends one line to qa_status.txt (QA_TRANSCRIBE overwrites
+            /// the file; the camera run needs every ratio's line to survive).
+            func append(_ line: String) {
+                let data = Data((line + "\n").utf8)
+                if let handle = try? FileHandle(forWritingTo: statusURL) {
+                    _ = try? handle.seekToEnd()
+                    try? handle.write(contentsOf: data)
+                    try? handle.close()
+                } else {
+                    try? data.write(to: statusURL)
+                }
+            }
+            for (index, entry) in AppSettings.aspectRatios.enumerated() {
+                settings.cameraAspectIndex = index
+                // Let the animated ratio box settle before the shot.
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                guard let raw = await model.camera.capture(flashMode: .off) else {
+                    append("CAMERA ratio=\(entry.label) capture-FAILED")
+                    continue
+                }
+                let out = CameraCapture.processedStill(raw, ratio: entry.value, mirrored: model.camera.isFront)
+                let pngURL = docs.appendingPathComponent("qa-cam-\(entry.label.replacingOccurrences(of: ":", with: "-")).png")
+                try? out.pngData()?.write(to: pngURL)
+                append(
+                    "CAMERA ratio=\(entry.label)"
+                    + " rawPx=\(raw.cgImage?.width ?? 0)x\(raw.cgImage?.height ?? 0)"
+                    + " rawOrient=\(raw.imageOrientation.rawValue)"
+                    + " out=\(Int(out.size.width))x\(Int(out.size.height))"
+                    + String(format: " outAspect=%.3f", out.size.width / out.size.height)
+                    + " mirrored=\(model.camera.isFront)"
+                )
+            }
+            append("CAMERA-QA done")
         }
     }
 }

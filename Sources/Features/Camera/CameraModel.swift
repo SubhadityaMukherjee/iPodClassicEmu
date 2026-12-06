@@ -32,8 +32,9 @@ final class CameraModel: NSObject {
     /// Resume closure for the in-flight still capture. It is stored on
     /// the model (AVCapturePhotoSettings can't carry context through the
     /// delegate), set on the session queue, and consumed exactly once by
-    /// the photo delegate — on main.
-    private var captureCompletion: ((UIImage?) -> Void)?
+    /// the photo delegate — on main. `@Sendable` because it aliases a
+    /// checked continuation's `resume`, whose type is declared `sending`.
+    private var captureCompletion: (@Sendable (UIImage?) -> Void)?
     /// Callback stashed by `startRecording`; fired exactly once by the
     /// file delegate when the clip finishes (Bool = saved successfully).
     private var recordingCompletion: ((Bool) -> Void)?
@@ -149,6 +150,22 @@ final class CameraModel: NSObject {
             session.addOutput(movieOutput)
         } else if !videoMode, session.outputs.contains(movieOutput) {
             session.removeOutput(movieOutput)
+        }
+
+        // Portrait-locked app: without an explicit angle the movie output
+        // records the sensor's native landscape, so portrait clips play
+        // sideways in Photos. The angle is recorded as a QuickTime track
+        // matrix — no per-frame pixel work. The front lens mirrors so
+        // clips match the mirrored preview. Stills need no connection
+        // tweak here: their EXIF orientation is normalized in
+        // `CameraCapture.processedStill` instead.
+        if let connection = movieOutput.connection(with: .video) {
+            if connection.isVideoRotationAngleSupported(90) {
+                connection.videoRotationAngle = 90
+            }
+            if connection.isVideoMirroringSupported {
+                connection.isVideoMirrored = isFront
+            }
         }
 
         zoom = 1
@@ -375,19 +392,84 @@ extension CameraModel: AVCapturePhotoCaptureDelegate {
 /// Namespace for capture post-processing helpers — static only, never
 /// instantiated (a case-less enum is Swift's idiom for namespacing).
 enum CameraCapture {
-    /// Center-crops a captured image to an aspect ratio (w/h).
-    static func crop(_ image: UIImage, toRatio ratio: CGFloat) -> UIImage {
-        let size = image.size
-        let current = size.width / size.height
-        var target = size
-        if current > ratio {
-            target.width = size.height * ratio
-        } else {
-            target.height = size.width / ratio
+    /// Renders `image` upright (and optionally mirrored) at its natural
+    /// resolution.
+    ///
+    /// This is the WYSIWYG pivot of the capture pipeline. AVFoundation
+    /// stills arrive as sensor-landscape buffers with the display
+    /// orientation carried in `imageOrientation` (EXIF): `image.size` is
+    /// already swapped for display, while `image.cgImage` never is.
+    /// Drawing once through `UIGraphicsImageRenderer` bakes the
+    /// orientation into the pixels so every later step can reason in
+    /// plain upright geometry — the old crop skipped this and did its
+    /// rect math in `size` space against the un-swapped `cgImage`,
+    /// which is why a 16:9 shot composed on the landscape viewfinder
+    /// saved as a portrait photo.
+    /// - Parameters:
+    ///   - image: The captured still, in any of the eight orientations.
+    ///   - mirrored: True to flip horizontally — the front lens, whose
+    ///     preview is mirrored, so saved selfies frame exactly as
+    ///     composed on screen.
+    /// - Returns: An `.up` image at full resolution; the same object when
+    ///   it was already upright and unmirrored.
+    static func normalized(_ image: UIImage, mirrored: Bool = false) -> UIImage {
+        guard image.imageOrientation != .up || mirrored else { return image }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: image.size, format: format).image { context in
+            if mirrored {
+                context.cgContext.translateBy(x: image.size.width, y: 0)
+                context.cgContext.scaleBy(x: -1, y: 1)
+            }
+            image.draw(in: CGRect(origin: .zero, size: image.size))
         }
-        let origin = CGPoint(x: (size.width - target.width) / 2, y: (size.height - target.height) / 2)
-        let rect = CGRect(origin: origin, size: target)
-        guard let cgImage = image.cgImage?.cropping(to: rect) else { return image }
-        return UIImage(cgImage: cgImage, scale: image.scale, orientation: image.imageOrientation)
+    }
+
+    /// Center-crops an UPRIGHT image to an aspect ratio (w/h) in exact
+    /// pixels — the largest centered rect with that ratio.
+    ///
+    /// Requires `.up` input (call `normalized` first): the rect math runs
+    /// in the cgImage's own pixel space, which only matches the view
+    /// geometry once the orientation is baked in.
+    /// - Parameters:
+    ///   - image: An upright image (any scale; pixels are derived from
+    ///     the cgImage, not points).
+    ///   - ratio: Target width/height.
+    /// - Returns: The cropped image, or the input unchanged when cropping
+    ///   isn't possible.
+    static func crop(_ image: UIImage, toRatio ratio: CGFloat) -> UIImage {
+        guard let cg = image.cgImage, ratio > 0 else { return image }
+        let w = CGFloat(cg.width)
+        let h = CGFloat(cg.height)
+        var target = CGSize(width: w, height: h)
+        if w / h > ratio {
+            target.width = h * ratio
+        } else {
+            target.height = w / ratio
+        }
+        let rect = CGRect(
+            x: (w - target.width) / 2,
+            y: (h - target.height) / 2,
+            width: target.width,
+            height: target.height
+        ).integral  // CGImage.cropping expands fractional rects to whole
+                    // pixels anyway; snapping explicitly makes the output
+                    // size deterministic (≤1px each edge — imperceptible).
+        guard let cropped = cg.cropping(to: rect) else { return image }
+        return UIImage(cgImage: cropped, scale: image.scale, orientation: .up)
+    }
+
+    /// Full still pipeline: upright → center-crop to the framing ratio →
+    /// mirror for the front lens. The viewfinder aspect-fills the same
+    /// upright frame into the ratio box, so what this returns is exactly
+    /// what was composed on screen.
+    /// - Parameters:
+    ///   - image: The raw captured still, in any orientation.
+    ///   - ratio: Width/height of the active aspect ratio.
+    ///   - mirrored: True when the front lens took the shot.
+    /// - Returns: The processed upright image at the requested ratio.
+    static func processedStill(_ image: UIImage, ratio: CGFloat, mirrored: Bool) -> UIImage {
+        crop(normalized(image, mirrored: mirrored), toRatio: ratio)
     }
 }
