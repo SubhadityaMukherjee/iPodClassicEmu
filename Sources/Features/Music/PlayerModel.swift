@@ -17,6 +17,13 @@ final class PlayerModel {
     /// launch and never deactivates it.
     private let player = ApplicationMusicPlayer.shared
 
+    /// Settings the mode rows persist through. Injectable so unit tests
+    /// (`PlayerModeTests`) run against a hermetic `UserDefaults` suite
+    /// instead of the shared one — which, in a hosted test run, is the
+    /// LIVE app's domain, polluted by earlier runs and concurrently
+    /// touched by the app itself. The app always uses `.shared`.
+    var settings: AppSettings = .shared
+
     /// The queue as our bookkeeping knows it; the real queue lives in
     /// `player.queue` and `syncFromPlayer()` keeps the two aligned.
     private(set) var queue: [Song] = []
@@ -78,7 +85,7 @@ final class PlayerModel {
 
     /// Applies the Settings choices (shuffle/repeat) to the player state.
     private func applyPlaybackSettings() {
-        let s = AppSettings.shared
+        let s = settings
         player.state.repeatMode = {
             switch s.repeatMode {
             case 1: return .all
@@ -95,7 +102,7 @@ final class PlayerModel {
     /// reshuffles the queue's remaining entries in place.
     /// - Parameter on: True to shuffle the queue.
     func setShuffle(_ on: Bool) {
-        AppSettings.shared.shuffle = on
+        settings.shuffle = on
         applyPlaybackSettings()
     }
 
@@ -104,7 +111,7 @@ final class PlayerModel {
     /// live player immediately, so the running queue starts repeating
     /// without being re-queued.
     func cycleRepeat() {
-        let s = AppSettings.shared
+        let s = settings
         s.repeatMode = (s.repeatMode + 1) % 3
         applyPlaybackSettings()
     }

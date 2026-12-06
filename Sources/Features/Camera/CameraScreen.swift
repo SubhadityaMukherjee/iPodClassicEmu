@@ -184,6 +184,8 @@ struct CameraScreen: View {
     /// The options-panel rows; details and ✓ marks re-derive from live
     /// settings/model state on every render, so cycling a value in
     /// `activateOption` updates the panel with no manual bookkeeping.
+    /// The last row jumps straight to Photos — the shot you just took
+    /// is one wheel-roll away (user request 2026-12-06).
     private var optionsItems: [MenuItem] {
         [
             MenuItem(id: "flash", title: "Flash", detail: flashModes[min(settings.cameraFlash, 2)].0, showsChevron: false),
@@ -192,6 +194,7 @@ struct CameraScreen: View {
             MenuItem(id: "back", title: "Back Camera", detail: settings.cameraFront ? nil : "✓", showsChevron: false),
             MenuItem(id: "front", title: "Selfie Camera", detail: settings.cameraFront ? "✓" : nil, showsChevron: false),
             MenuItem(id: "ratio", title: "Aspect Ratio", detail: aspect.label, showsChevron: false),
+            MenuItem(id: "photos", title: "Open Photos", showsChevron: true),
         ]
     }
 
@@ -279,7 +282,9 @@ struct CameraScreen: View {
 
     /// Applies the highlighted options row: Flash and Photo Effect cycle
     /// through their values, Mode toggles photo/video, the lens rows
-    /// switch cameras (✓ marks the active one), Aspect Ratio cycles.
+    /// switch cameras (✓ marks the active one), Aspect Ratio cycles,
+    /// and Open Photos pushes the photo grid (the camera session stops
+    /// via onDisappear and restarts when the user pops back).
     private func activateOption() {
         let id = optionsItems[min(optionsSelection, optionsItems.count - 1)].id
         switch id {
@@ -297,6 +302,9 @@ struct CameraScreen: View {
             if !settings.cameraFront { model.camera.setFront(true); settings.cameraFront = true }
         case "ratio":
             settings.cameraAspectIndex = (settings.cameraAspectIndex + 1) % AppSettings.aspectRatios.count
+        case "photos":
+            withAnimation(.easeOut(duration: 0.18)) { optionsOpen = false }
+            model.push(.photos)
         default:
             break
         }

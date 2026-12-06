@@ -359,6 +359,40 @@ final class E2ETests: XCTestCase {
                       "Now Playing idle state missing")
     }
 
+    // MARK: Camera ↔ Photos cross-navigation
+
+    /// Camera Options carries an "Open Photos" row that pushes the photo
+    /// grid; popping returns to the camera. Runs on the simulator — the
+    /// options panel and route push don't need camera hardware (the
+    /// preview shows the unavailable prompt, the panel still works).
+    @MainActor
+    func testCameraOptionsJumpsToPhotos() throws {
+        let app = launch(start: "camera")
+        let wheelEl = wheel(app)
+
+        // MENU opens the Camera Options panel.
+        menu(wheelEl)
+        XCTAssertTrue(app.staticTexts["Camera Options"].waitForExistence(timeout: 3),
+                      "camera options panel did not open")
+
+        // "Open Photos" is the last row (7th) — six ticks down, activate.
+        XCTAssertTrue(app.staticTexts["Open Photos"].waitForExistence(timeout: 2),
+                      "Open Photos row missing from the camera options panel")
+        for _ in 0..<6 { tick(wheelEl) }
+        wheelCenterTap(wheelEl)
+
+        // The photo grid is pushed: title bar "All Photos" (with
+        // permission it renders the grid; without, the access prompt —
+        // either way the route landed).
+        XCTAssertTrue(app.staticTexts["All Photos"].waitForExistence(timeout: 3),
+                      "Open Photos did not push the photo grid")
+
+        // MENU pops the grid back to the camera.
+        menu(wheelEl)
+        XCTAssertTrue(app.staticTexts["Camera"].waitForExistence(timeout: 3),
+                      "MENU did not pop back to the camera screen")
+    }
+
     // MARK: Songs list hold (queue)
 
     @MainActor

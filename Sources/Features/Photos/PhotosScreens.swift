@@ -2,7 +2,8 @@ import SwiftUI
 import Photos
 
 /// Photo gallery: 4-column grid navigated by the wheel, selected cell has a
-/// blue frame; center opens the full photo.
+/// blue frame; center opens the full photo, hold-center opens Photo
+/// Options (Share / Open Camera).
 struct PhotosGridScreen: View {
     /// App-wide model from the environment: navigation (`push`/`pop`) and
     /// the shared `photos` service.
@@ -13,8 +14,22 @@ struct PhotosGridScreen: View {
     @State private var selection = 0
     /// Photo awaiting the share sheet; non-nil presents it.
     @State private var shareImage: UIImage?
+    /// Whether the Photo Options panel (hold-center) is showing.
+    @State private var optionsOpen = false
+    /// Highlighted row in the options panel; wheel ticks move it.
+    @State private var optionsSelection = 0
 
     private let columns = 4
+
+    /// The options-panel rows: Share (the old direct hold-center action,
+    /// now one tap deeper) and the camera jump (user request 2026-12-06:
+    /// cross-navigation between the two photo surfaces).
+    private var optionsItems: [MenuItem] {
+        [
+            MenuItem(id: "share", title: "Share Photo", showsChevron: false),
+            MenuItem(id: "camera", title: "Open Camera", showsChevron: true),
+        ]
+    }
 
     /// Shows the grid when authorized (else a permission prompt) plus the
     /// share sheet; first appear requests access, later appears reload.
@@ -24,6 +39,10 @@ struct PhotosGridScreen: View {
                 grid
             } else {
                 PromptPane(symbol: "photo.on.rectangle", text: "Allow photo access to see your gallery.")
+            }
+            if optionsOpen {
+                ModalHost { optionsPanel }
+                    .zIndex(2)
             }
         }
         .onWheel { handle($0) }
@@ -39,6 +58,20 @@ struct PhotosGridScreen: View {
             if let img = shareImage {
                 ActivityView(items: [img])
             }
+        }
+    }
+
+    /// The hold-center Photo Options modal over the grid, navigated with
+    /// the wheel (same shape as every other screen's hold panel).
+    private var optionsPanel: some View {
+        ModalPanel(title: "Photo Options", onClose: { optionsOpen = false }) {
+            VStack(spacing: 0) {
+                ForEach(Array(optionsItems.enumerated()), id: \.element.id) { i, item in
+                    MenuRow(item: item, selected: optionsSelection == i)
+                        .frame(height: 30.5)
+                }
+            }
+            .padding(.top, 2)
         }
     }
 
@@ -90,19 +123,46 @@ struct PhotosGridScreen: View {
 
     /// Wheel input for the grid: ticks move the selection (honoring the
     /// adaptive tick settings), center opens the selected photo,
-    /// hold-center loads it full-size and shares it (with a confirm
-    /// haptic), MENU pops the screen.
+    /// hold-center opens the Photo Options panel (Share / Open Camera),
+    /// MENU closes the panel or pops the screen.
     /// - Parameter event: The control event delivered by the click wheel.
     private func handle(_ event: ControlEvent) {
         switch event {
         case .tick(let d):
-            moveListSelection(&selection, count: model.photos.count, delta: d, settings: settings)
+            if optionsOpen {
+                moveListSelection(&optionsSelection, count: optionsItems.count, delta: d, settings: settings)
+            } else {
+                moveListSelection(&selection, count: model.photos.count, delta: d, settings: settings)
+            }
         case .select:
-            if selection < model.photos.count {
+            if optionsOpen {
+                activateOption()
+            } else if selection < model.photos.count {
                 model.push(.photoDetail(selection))
             }
         case .centerHold:
-            // Hold center on the grid: share the selected photo.
+            // Hold center on the grid: Photo Options (Share / Open Camera).
+            withAnimation(.easeOut(duration: 0.18)) { optionsOpen = true }
+            optionsSelection = 0
+        case .menu:
+            if optionsOpen {
+                withAnimation(.easeOut(duration: 0.18)) { optionsOpen = false }
+            } else {
+                model.pop()
+            }
+        default:
+            break
+        }
+    }
+
+    /// Applies the highlighted options row: Share loads the selected
+    /// photo full-size and hands it to the share sheet (the pre-panel
+    /// hold-center behavior), Open Camera pushes the camera screen.
+    private func activateOption() {
+        let id = optionsItems[min(optionsSelection, optionsItems.count - 1)].id
+        switch id {
+        case "share":
+            withAnimation(.easeOut(duration: 0.18)) { optionsOpen = false }
             if selection < model.photos.count, let asset = model.photos.asset(at: selection) {
                 Task {
                     if let img = await model.photos.loadFullImage(asset) {
@@ -112,8 +172,9 @@ struct PhotosGridScreen: View {
                     }
                 }
             }
-        case .menu:
-            model.pop()
+        case "camera":
+            withAnimation(.easeOut(duration: 0.18)) { optionsOpen = false }
+            model.push(.camera)
         default:
             break
         }
