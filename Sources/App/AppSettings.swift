@@ -30,6 +30,7 @@ final class AppSettings: ObservableObject {
         static let crt = "display.crt"
         static let scanlines = "display.scanlines"
         static let dimAfter = "display.dimAfter"      // seconds; 0 = never
+        static let ambient = "display.ambient"        // ambient-light rendering on/off
         static let haptics = "wheel.haptics"
         static let scrollHaptics = "wheel.scrollHaptics" // 0 off 1 light 2 medium 3 strong
         static let buttonHaptics = "wheel.buttonHaptics" // 0 light 1 medium 2 heavy
@@ -66,6 +67,13 @@ final class AppSettings: ObservableObject {
     /// Seconds of inactivity before the screen dims; 0 = never.
     var dimAfterSeconds: Int {
         get { int(K.dimAfter, 0) } set { objectWillChange.send(); store(newValue, K.dimAfter) }
+    }
+    /// Ambient-light rendering on/off: the device's fake lighting (LCD
+    /// glass glare, wheel sheen, body specular) reacts to room
+    /// brightness. Default on; sampling rides the existing heartbeat so
+    /// it costs nothing extra.
+    var ambientEnabled: Bool {
+        get { bool(K.ambient, true) } set { objectWillChange.send(); store(newValue, K.ambient) }
     }
 
     // MARK: Audiobook (read aloud)

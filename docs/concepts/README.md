@@ -55,6 +55,7 @@ every call site.
 | Page | Concept |
 |---|---|
 | [corehaptics.md](corehaptics.md) | CoreHaptics vibration transients |
+| [ambient-light.md](ambient-light.md) | `UIScreen.brightness` as a free ambient-light proxy |
 
 ## Audio
 

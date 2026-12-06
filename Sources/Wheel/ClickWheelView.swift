@@ -28,7 +28,7 @@ struct ClickWheelView: View {
         GeometryReader { geo in
             let d = min(geo.size.width, geo.size.height)
             let center = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
-            WheelFace()
+            WheelFace(ambientLevel: model.ambient.level)
                 .frame(width: d, height: d)
                 .contentShape(Circle())
                 .gesture(
@@ -60,10 +60,24 @@ struct ClickWheelView: View {
 private struct WheelFace: View {
     @EnvironmentObject private var settings: AppSettings
 
+    /// Smoothed ambient-light level, 0…1, passed down from
+    /// `ClickWheelView` (which holds the app model). Defaults to the
+    /// neutral level so the face renders today's tuned look when the
+    /// feature is off or unsettled.
+    var ambientLevel: Double = Ambient.neutralLevel
+
     /// Composes the face circle with its rim gradients, then the
-    /// center button, sector seams, and zone labels on top.
+    /// center button, sector seams, and zone labels on top — with the
+    /// seams/rim detail scaled by ambient light and, on silver, a
+    /// faint specular sweep.
     var body: some View {
         let t = settings.theme
+        let lighting = Ambient.lighting(level: ambientLevel, enabled: settings.ambientEnabled)
+        // Detail scale for seams and inset rim: exactly 1.0 at the
+        // neutral level (today's tuned opacities), flattening toward
+        // 0.55 in a dark room (the wheel reads flatter) and sharpening
+        // to 1.45 in bright light.
+        let detail = 0.55 + 0.90 * lighting.wheelDefinition
         ZStack {
             GeometryReader { g in
                 // Gradient spans the REAL wheel radius (a fixed large
@@ -95,16 +109,17 @@ private struct WheelFace: View {
                     .overlay(Circle().strokeBorder(Theme.wheelRim(t), lineWidth: 1.25))
                     // Subtle inset rim, echoing the recessed LCD: a dark
                     // edge ring, strongest at the top, seated just inside
-                    // the rim.
+                    // the rim. Opacities scale with ambient light (dark
+                    // room = flatter rim) — 1.0× at the neutral level.
                     .overlay(
                         ZStack {
-                            LinearGradient(colors: [.black.opacity(0.28), .clear],
+                            LinearGradient(colors: [.black.opacity(0.28 * detail), .clear],
                                            startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.32))
-                            LinearGradient(colors: [.black.opacity(0.16), .clear],
+                            LinearGradient(colors: [.black.opacity(0.16 * detail), .clear],
                                            startPoint: .bottom, endPoint: UnitPoint(x: 0.5, y: 0.9))
-                            LinearGradient(colors: [.black.opacity(0.11), .clear],
+                            LinearGradient(colors: [.black.opacity(0.11 * detail), .clear],
                                            startPoint: .leading, endPoint: UnitPoint(x: 0.08, y: 0.5))
-                            LinearGradient(colors: [.black.opacity(0.11), .clear],
+                            LinearGradient(colors: [.black.opacity(0.11 * detail), .clear],
                                            startPoint: .trailing, endPoint: UnitPoint(x: 0.92, y: 0.5))
                         }
                         .mask(Circle().strokeBorder(lineWidth: 9))
@@ -126,7 +141,8 @@ private struct WheelFace: View {
                     )
                 // Button seams: thin dark-grey radial lines along the
                 // diagonals marking the four button sectors — a touch
-                // darker than the wheel face, not black.
+                // darker than the wheel face, not black. Opacity scales
+                // with ambient light (1.0× = today's 0.30).
                 Path { p in
                     for angle in [45.0, 135.0, 225.0, 315.0] {
                         let rad = angle * .pi / 180
@@ -135,7 +151,7 @@ private struct WheelFace: View {
                         p.addLine(to: CGPoint(x: c.x + r1 * sin(rad), y: c.y - r1 * cos(rad)))
                     }
                 }
-                .stroke(Color.black.opacity(0.30), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
+                .stroke(Color.black.opacity(0.30 * detail), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
             }
 
             zoneLabel(.menu) {
@@ -159,7 +175,28 @@ private struct WheelFace: View {
                         .font(.system(size: 15, weight: .bold))
                 }
             }
+
+            // Silver only: a faint specular sweep — room light glancing
+            // off polished metal. The black face is matte: no specular
+            // there. Drawn last so the light sits over the printed
+            // labels, like real surface light.
+            if t == 1 {
+                LinearGradient(
+                    stops: [
+                        .init(color: .white.opacity(0.08 * lighting.sheen), location: 0),
+                        .init(color: .white.opacity(0.032 * lighting.sheen), location: 0.4),
+                        .init(color: .white.opacity(0), location: 0.75),
+                    ],
+                    startPoint: UnitPoint(x: 0.15, y: 0),
+                    endPoint: UnitPoint(x: 0.85, y: 1)
+                )
+                .clipShape(Circle())
+                .allowsHitTesting(false)
+            }
         }
+        // The 2 s ambient samples glide over a second instead of
+        // stepping the seams/rim/specular.
+        .animation(.easeInOut(duration: 1.0), value: ambientLevel)
     }
 
     /// Styles a label with the theme's label color and offsets it to
