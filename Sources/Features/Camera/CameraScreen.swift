@@ -199,15 +199,15 @@ struct CameraScreen: View {
     }
 
     /// The modal options list over the preview, navigated with the wheel.
+    /// Uses `MenuList` (compact) so the rows WINDOW — the panel's content
+    /// area fits ~6 rows and the 7th ("Open Photos") would otherwise
+    /// render clipped-but-selectable, i.e. invisible (found via the
+    /// user's "the cross navigation doesn't exist" report 2026-12-06:
+    /// a fixed-height ForEach overflowed the ModalPanel silently).
     private var optionsPanel: some View {
         ModalPanel(title: "Camera Options", onClose: { optionsOpen = false }) {
-            VStack(spacing: 0) {
-                ForEach(Array(optionsItems.enumerated()), id: \.element.id) { i, item in
-                    MenuRow(item: item, selected: optionsSelection == i)
-                        .frame(height: 30.5)
-                }
-            }
-            .padding(.top, 2)
+            MenuList(items: optionsItems, selection: optionsSelection, compact: true)
+                .padding(.top, 2)
         }
     }
 

@@ -376,8 +376,14 @@ final class E2ETests: XCTestCase {
                       "camera options panel did not open")
 
         // "Open Photos" is the last row (7th) — six ticks down, activate.
-        XCTAssertTrue(app.staticTexts["Open Photos"].waitForExistence(timeout: 2),
+        // isHittable (not just exists): a row can sit in the element tree
+        // while being CLIPPED off the panel — that shipped once and read
+        // to the user as "the feature doesn't exist".
+        let openRow = app.staticTexts["Open Photos"]
+        XCTAssertTrue(openRow.waitForExistence(timeout: 2),
                       "Open Photos row missing from the camera options panel")
+        XCTAssertTrue(openRow.isHittable,
+                      "Open Photos row is clipped off the panel — not visible")
         for _ in 0..<6 { tick(wheelEl) }
         wheelCenterTap(wheelEl)
 
