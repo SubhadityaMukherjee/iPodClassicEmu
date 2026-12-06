@@ -49,7 +49,8 @@ final class ReaderStore {
                                    // switching view modes never moves the page view)
         /// Reflow-mode position within the chapter, 0–1.
         var reflowFraction: Double // pdf reflow: position within the chapter
-        /// Screen dim overlay level; maps to BookScreen.dimOverlays.
+        /// Screen dim overlay level; maps to the overlay opacity via
+        /// `ReaderBookkeeping.dimOverlayOpacity(_:)`.
         var dim: Int               // 0 bright, 1 dim, 2 darker (screen overlay)
         /// Non-nil = Read Later article; the origin URL (nil = real book).
         var sourceURL: String?     // non-nil = article (Read Later); the origin URL
@@ -97,7 +98,9 @@ final class ReaderStore {
             title = try c.decode(String.self, forKey: .title)
             chapterIndex = try c.decodeIfPresent(Int.self, forKey: .chapterIndex) ?? 0
             scrollFraction = try c.decodeIfPresent(Double.self, forKey: .scrollFraction) ?? 0
-            fontSize = try c.decodeIfPresent(Int.self, forKey: .fontSize) ?? 15
+            // Clamped like pdfMode: a corrupt value here rendered
+            // out-of-range text while the panel showed the default.
+            fontSize = Self.clampedFontSize(try c.decodeIfPresent(Int.self, forKey: .fontSize) ?? 15)
             fontFamily = try c.decodeIfPresent(Int.self, forKey: .fontFamily) ?? 2
             lineSpacing = try c.decodeIfPresent(Int.self, forKey: .lineSpacing) ?? 1
             margin = try c.decodeIfPresent(Int.self, forKey: .margin) ?? 1
@@ -151,6 +154,24 @@ final class ReaderStore {
             "'Avenir Next','Helvetica Neue',sans-serif",
             "'American Typewriter','Courier New',serif",
         ]
+
+        /// Font sizes (px) the Font Size setting row offers — also the
+        /// valid persistence range: decode clamps into it, because a
+        /// corrupt or hand-edited registry entry otherwise rendered 99 px
+        /// text while the settings panel displayed "15 px" (unknown
+        /// values map to the default row).
+        static let selectableFontSizes = [11, 13, 15, 17, 19, 22, 25]
+
+        /// Clamps a font size into `selectableFontSizes`'s range — the
+        /// decode path's guard against out-of-range persisted values.
+        /// The render path clamps the same way in
+        /// `EpubController.cssJS(for:)` for in-memory values.
+        ///
+        /// - Parameter size: a (possibly corrupt) persisted font size.
+        /// - Returns: the size clamped to the selectable range.
+        static func clampedFontSize(_ size: Int) -> Int {
+            min(max(size, selectableFontSizes.first ?? 11), selectableFontSizes.last ?? 25)
+        }
     }
 
     /// Import failures surfaced to the user as a toast.
@@ -182,8 +203,10 @@ final class ReaderStore {
     private static let key = "reader.books"
 
     /// Loads the registry, then applies one-time migrations that heal
-    /// books persisted under retired scroll-step defaults. Each migration
-    /// is guarded by its own defaults flag so it runs exactly once.
+    /// books persisted under retired defaults. Each migration is
+    /// guarded by its own defaults flag so it runs exactly once; the
+    /// bodies live in pure static functions (`migrate*`) so their
+    /// trigger rules are unit-testable without a second store instance.
     private init() {
         if let data = d.data(forKey: Self.key),
            let decoded = try? JSONDecoder().decode([Book].self, from: data) {
@@ -192,9 +215,7 @@ final class ReaderStore {
         // One-time: the old default scroll step (70% of a screen) left a
         // repeated band between successive ticks. Page-step everything.
         if !d.bool(forKey: "reader.pageStepMigrated") {
-            for i in books.indices where books[i].kind == .epub && books[i].scrollStep == 1 {
-                books[i].scrollStep = 2
-            }
+            Self.migratePageStep(&books)
             persist()
             d.set(true, forKey: "reader.pageStepMigrated")
         }
@@ -202,9 +223,7 @@ final class ReaderStore {
         // pages (Small = 1 page — the old full-page feel). Reset everyone
         // to it once; per-book choices made after this apply freely.
         if !d.bool(forKey: "reader.linePageMigrated") {
-            for i in books.indices where books[i].kind == .epub {
-                books[i].scrollStep = 0
-            }
+            Self.migrateLinePage(&books)
             persist()
             d.set(true, forKey: "reader.linePageMigrated")
         }
@@ -212,9 +231,7 @@ final class ReaderStore {
         // ("Large" = 3 pages per tick) skipped pages on every wheel notch —
         // the user reads page-by-page. Heal those to 1 page per tick.
         if !d.bool(forKey: "reader.newBookStepMigrated") {
-            for i in books.indices where books[i].kind == .epub && books[i].scrollStep == 2 {
-                books[i].scrollStep = 0
-            }
+            Self.migrateNewBookStep(&books)
             persist()
             d.set(true, forKey: "reader.newBookStepMigrated")
         }
@@ -223,10 +240,7 @@ final class ReaderStore {
         // (17 px Serif) adopt it; books the user set differently keep
         // their choice.
         if !d.bool(forKey: "reader.fontDefaultMigrated") {
-            for i in books.indices where books[i].fontSize == 17 && books[i].fontFamily == 0 {
-                books[i].fontSize = 15
-                books[i].fontFamily = 2
-            }
+            Self.migrateFontDefault(&books)
             persist()
             d.set(true, forKey: "reader.fontDefaultMigrated")
         }
@@ -235,9 +249,7 @@ final class ReaderStore {
         // on the old default (Bright) adopt Dim; books set to Darker keep
         // their choice.
         if !d.bool(forKey: "reader.dimDefaultMigrated") {
-            for i in books.indices where books[i].dim == 0 {
-                books[i].dim = 1
-            }
+            Self.migrateDimDefault(&books)
             persist()
             d.set(true, forKey: "reader.dimDefaultMigrated")
         }
@@ -250,12 +262,102 @@ final class ReaderStore {
         healOrphans()
     }
 
+    /// One-time migration body (flag `reader.pageStepMigrated`): the old
+    /// default scroll step (70% of a screen) left a repeated band between
+    /// successive ticks — Medium EPUB books step whole pages instead.
+    ///
+    /// - Parameter books: the loaded registry, mutated in place.
+    /// - Returns: whether any book changed.
+    @discardableResult
+    static func migratePageStep(_ books: inout [Book]) -> Bool {
+        var changed = false
+        for i in books.indices where books[i].kind == .epub && books[i].scrollStep == 1 {
+            books[i].scrollStep = 2
+            changed = true
+        }
+        return changed
+    }
+
+    /// One-time migration body (flag `reader.linePageMigrated`): line-
+    /// boundary pages turned the page count per tick into whole pages —
+    /// EVERY EPUB book resets to Small (1 page/tick); per-book choices
+    /// made after this migration apply freely.
+    ///
+    /// - Parameter books: the loaded registry, mutated in place.
+    /// - Returns: whether any book changed.
+    @discardableResult
+    static func migrateLinePage(_ books: inout [Book]) -> Bool {
+        var changed = false
+        for i in books.indices where books[i].kind == .epub {
+            if books[i].scrollStep != 0 { changed = true }
+            books[i].scrollStep = 0
+        }
+        return changed
+    }
+
+    /// One-time migration body (flag `reader.newBookStepMigrated`): books
+    /// created while the default scroll step was 2 ("Large" = 3 pages per
+    /// tick) skipped pages on every wheel notch — heal those to 1 page
+    /// per tick.
+    ///
+    /// - Parameter books: the loaded registry, mutated in place.
+    /// - Returns: whether any book changed.
+    @discardableResult
+    static func migrateNewBookStep(_ books: inout [Book]) -> Bool {
+        var changed = false
+        for i in books.indices where books[i].kind == .epub && books[i].scrollStep == 2 {
+            books[i].scrollStep = 0
+            changed = true
+        }
+        return changed
+    }
+
+    /// One-time migration body (flag `reader.fontDefaultMigrated`): the
+    /// reading defaults moved to 15 px Iowan (2026-11-21). Books still
+    /// sitting on the old default (17 px Serif) adopt it; books the user
+    /// set differently keep their choice. A deliberate 17 px + Serif
+    /// choice is indistinguishable from the old default and migrates too.
+    ///
+    /// - Parameter books: the loaded registry, mutated in place.
+    /// - Returns: whether any book changed.
+    @discardableResult
+    static func migrateFontDefault(_ books: inout [Book]) -> Bool {
+        var changed = false
+        for i in books.indices where books[i].fontSize == 17 && books[i].fontFamily == 0 {
+            books[i].fontSize = 15
+            books[i].fontFamily = 2
+            changed = true
+        }
+        return changed
+    }
+
+    /// One-time migration body (flag `reader.dimDefaultMigrated`): the
+    /// screen overlay default moved from Bright to Dim (2026-11-28).
+    /// Books still on Bright adopt Dim; Darker choices keep theirs. A
+    /// deliberate Bright choice made before this migration is
+    /// indistinguishable from the old default and migrates too (choices
+    /// made after it survive — the flag only fires once).
+    ///
+    /// - Parameter books: the loaded registry, mutated in place.
+    /// - Returns: whether any book changed.
+    @discardableResult
+    static func migrateDimDefault(_ books: inout [Book]) -> Bool {
+        var changed = false
+        for i in books.indices where books[i].dim == 0 {
+            books[i].dim = 1
+            changed = true
+        }
+        return changed
+    }
+
     /// Re-registers books whose files exist under `Books/` but are
     /// missing from the registry, with default reading settings. EPUBs
     /// are detected by their extracted `META-INF/container.xml` (a PDF's
     /// reflow dir contains only `reflow/` and is owned by its `.pdf`
-    /// file); PDFs by the copied `<id>.pdf` file. Idempotent — books
-    /// already registered are left untouched.
+    /// file); PDFs by the copied `<id>.pdf` file. Saved articles carry a
+    /// `meta.json` sidecar with their origin URL, so healing restores
+    /// their article classification instead of demoting them to plain
+    /// books. Idempotent — books already registered are left untouched.
     func healOrphans() {
         let fm = FileManager.default
         guard let entries = try? fm.contentsOfDirectory(
@@ -271,7 +373,8 @@ final class ReaderStore {
                 guard !known.contains(name),
                       fm.fileExists(atPath: entry.appendingPathComponent("META-INF/container.xml").path)
                 else { continue }
-                books.append(Book(id: name, kind: .epub, title: Self.epubTitle(in: entry) ?? name))
+                books.append(Book(id: name, kind: .epub, title: Self.epubTitle(in: entry) ?? name,
+                                  sourceURL: Self.articleSourceURL(in: entry)))
                 known.insert(name)
                 healed += 1
             } else if name.hasSuffix(".pdf") {
@@ -283,6 +386,20 @@ final class ReaderStore {
             }
         }
         if healed > 0 { persist() }
+    }
+
+    /// Origin URL a saved article persisted in its folder's `meta.json`
+    /// sidecar (written by `ArticleExtractor.writeMiniEpub`), so healing
+    /// after a registry loss re-classifies the folder as an article.
+    /// nil for real books — and for articles saved before the sidecar
+    /// existed, which heal as plain books (the URL is unrecoverable).
+    ///
+    /// - Parameter dir: the healed book's folder under Books/.
+    /// - Returns: the article's origin URL, or nil.
+    private static func articleSourceURL(in dir: URL) -> String? {
+        guard let data = try? Data(contentsOf: dir.appendingPathComponent(ArticleMeta.filename)),
+              let meta = try? JSONDecoder().decode(ArticleMeta.self, from: data) else { return nil }
+        return meta.sourceURL
     }
 
     /// QA hook (`READER_SEED=1`): writes a small multi-page book straight
@@ -404,15 +521,16 @@ final class ReaderStore {
         let xhtml = ArticleExtractor.xhtml(title: title, paragraphs: paragraphs)
         let id = Self.uniqueArticleID(base: Self.articleID(for: title))
         let dest = Self.booksRoot.appendingPathComponent(id)
-        try ArticleExtractor.writeMiniEpub(dir: dest, title: title, xhtml: xhtml)
+        try ArticleExtractor.writeMiniEpub(dir: dest, title: title, xhtml: xhtml, sourceURL: urlString)
         let book = Book(id: id, kind: .epub, title: title, sourceURL: urlString)
         books.insert(book, at: 0)
         persist()
         return book
     }
 
-    /// "slug", "slug 2", … — never overwrites an existing article/book.
-    private static func uniqueArticleID(base: String) -> String {
+    /// "slug", "slug 2", … — never overwrites an existing article/book
+    /// (internal so tests can pin the uniquifying rules directly).
+    static func uniqueArticleID(base: String) -> String {
         let fm = FileManager.default
         var candidate = base
         var n = 2
@@ -424,8 +542,9 @@ final class ReaderStore {
         return candidate
     }
 
-    /// Article folder ID: a readable slug from the title.
-    private static func articleID(for title: String) -> String {
+    /// Article folder ID: a readable slug from the title (internal so
+    /// tests can pin the slug rules directly).
+    static func articleID(for title: String) -> String {
         var slug = String(title.lowercased().map { ch -> Character in
             ch.isLetter || ch.isNumber ? ch : "-"
         })
