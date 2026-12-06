@@ -83,7 +83,13 @@ final class ClockStateTests: XCTestCase {
         let manager = RingerManager.shared
         var started = 0
         manager.soundStarter = { started += 1 }
-        defer { manager.soundStarter = { RingerManager.startToneLoop() } }
+        // stop() restores the music session via a seam — stubbed so this
+        // test never configures a real AVAudioSession.
+        manager.sessionRestorer = {}
+        defer {
+            manager.soundStarter = { RingerManager.startToneLoop() }
+            manager.sessionRestorer = { RingerManager.restoreMusicSession() }
+        }
 
         manager.startTimerRinger()
         // startRinger hops to the main queue; drain it.

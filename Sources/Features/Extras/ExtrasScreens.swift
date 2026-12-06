@@ -123,6 +123,18 @@ struct FlashlightScreen: View {
         }
     }
 
+    /// Torch brightness after a wheel step of `delta` detents (5% per
+    /// detent), clamped to 0.1–1.0: the bar never reads 0% (that is
+    /// torch-off) and never exceeds full brightness. Static + internal
+    /// so the clamp math is unit-testable.
+    /// - Parameters:
+    ///   - level: current brightness level.
+    ///   - delta: wheel detents stepped (negative dims).
+    /// - Returns: The stepped, clamped level.
+    static func steppedLevel(_ level: Double, by delta: Int) -> Double {
+        min(1, max(0.1, level + Double(delta) * 0.05))
+    }
+
     /// Applies `level` to an already-lit torch without touching on/off.
     private func updateLevel() {
         guard on, let device = AVCaptureDevice.default(for: .video), device.hasTorch else { return }
@@ -139,7 +151,7 @@ struct FlashlightScreen: View {
     private func handle(_ event: ControlEvent) {
         switch event {
         case .tick(let d):
-            level = min(1, max(0.1, level + Double(d) * 0.05))
+            level = Self.steppedLevel(level, by: d)
             WheelFeedback.tick(dir: d)
             updateLevel()
         case .select:
