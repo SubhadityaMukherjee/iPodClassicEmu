@@ -23,6 +23,14 @@ struct DeviceView: View {
             ZStack {
                 Theme.body(settings.theme).ignoresSafeArea()
 
+                // Ambient room light: a faint diagonal sheen over the
+                // SILVER body only (white lift on the black body reads
+                // as dust, not light). Sits behind the LCD and wheel so
+                // it lights just the exposed metal.
+                if settings.theme == 1 {
+                    AmbientBodySheen()
+                }
+
                 VStack(spacing: 0) {
                     HoldSwitchView()
                         .frame(width: w * 0.955, height: 24)
@@ -79,6 +87,10 @@ struct DeviceView: View {
         }
         .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
             model.tickIdle()
+            // Ambient light rides the SAME heartbeat — one cheap
+            // UIScreen.brightness read per 2 s, no new timer, no extra
+            // hardware polling (the zero-battery requirement).
+            model.ambient.sample()
         }
         .onReceive(model.controlBus.map { _ in () }) { _ in
             // Input ends the dim immediately rather than waiting for the tick.
@@ -122,6 +134,38 @@ struct DeviceView: View {
             .onTapGesture {
                 withAnimation(.easeIn(duration: 0.15)) { model.screenAsleep = false }
             }
+    }
+}
+
+/// Silver-body specular under ambient light: a soft diagonal gradient
+/// that strengthens as the room brightens, like light glancing off
+/// polished metal. Overlay-only and hit-test-transparent; drawn BEHIND
+/// the LCD and wheel inside the device ZStack.
+///
+/// Concept: Ambient Light → docs/concepts/ambient-light.md
+private struct AmbientBodySheen: View {
+    /// App model: owns the ambient-light estimate.
+    @Environment(AppModel.self) private var model
+    /// User preferences: the Ambient Light on/off setting.
+    @EnvironmentObject private var settings: AppSettings
+
+    /// Renders the diagonal white sheen at up to ~5.5% opacity —
+    /// invisible at the neutral level, gliding over 1 s as samples
+    /// arrive every 2 s.
+    var body: some View {
+        let lighting = Ambient.lighting(level: model.ambient.level, enabled: settings.ambientEnabled)
+        LinearGradient(
+            stops: [
+                .init(color: .white.opacity(0.055 * lighting.sheen), location: 0),
+                .init(color: .white.opacity(0.022 * lighting.sheen), location: 0.45),
+                .init(color: .white.opacity(0), location: 0.8),
+            ],
+            startPoint: UnitPoint(x: 0.08, y: 0),
+            endPoint: UnitPoint(x: 0.85, y: 1)
+        )
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .animation(.easeInOut(duration: 1.0), value: model.ambient.level)
     }
 }
 

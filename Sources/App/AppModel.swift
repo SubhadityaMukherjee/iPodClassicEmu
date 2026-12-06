@@ -161,6 +161,11 @@ final class AppModel {
     let settings = AppSettings.shared
     /// Read Aloud: on-device neural TTS for books.
     let audiobook = AudiobookModel()
+    /// Ambient-light estimate: smoothed screen brightness that drives
+    /// the device's fake lighting (LCD glass glare, wheel sheen).
+    /// Sampled from DeviceView's existing heartbeat — zero added
+    /// timers or hardware polling.
+    let ambient = AmbientLight()
 
     /// Every wheel event not handled globally is broadcast here, and only
     /// the top screen subscribes (via `.onReceive`) — that subscription

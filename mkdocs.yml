@@ -61,6 +61,7 @@ nav:
       - Input & hardware:
           - Dispatch queues (session queues): concepts/dispatch-queues.md
           - CoreHaptics: concepts/corehaptics.md
+          - Ambient light (UIScreen.brightness): concepts/ambient-light.md
       - Audio:
           - AVAudioSession: concepts/avfoundation-audio-session.md
           - AVAudioPlayer & AVAudioSourceNode: concepts/avfoundation-playback.md

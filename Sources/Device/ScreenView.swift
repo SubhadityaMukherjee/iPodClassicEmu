@@ -16,6 +16,9 @@ struct ScreenView: View {
         // .primary labels in panels) can never render white-on-white.
         .environment(\.colorScheme, .light)
         .overlay(CRTOverlay())
+        // Ambient glass light sits ABOVE the CRT effect (light lands on
+        // the glass, not under the scanlines) and below the bezel/rim.
+        .overlay(AmbientGlassOverlay())
         .overlay(
             RoundedRectangle(cornerRadius: 2)
                 .stroke(Color.black.opacity(0.85), lineWidth: 2)
@@ -37,6 +40,43 @@ struct ScreenView: View {
             .allowsHitTesting(false)
         )
         .clipShape(RoundedRectangle(cornerRadius: 2))
+    }
+}
+
+/// Ambient glass light over the LCD: a soft diagonal glare band plus a
+/// uniform white washout, both driven by the smoothed ambient level.
+/// Reads as light ON the glass — additive white only, never a dim or
+/// recolor of the screen content — and stays invisible at the neutral
+/// level so the tuned look is untouched. Hit-test-transparent.
+///
+/// Concept: Ambient Light → docs/concepts/ambient-light.md
+private struct AmbientGlassOverlay: View {
+    /// App model: owns the ambient-light estimate.
+    @Environment(AppModel.self) private var model
+    /// User preferences: the Ambient Light on/off setting.
+    @EnvironmentObject private var settings: AppSettings
+
+    /// Renders the glare band and washout at their ambient-scaled
+    /// opacities, gliding over 1 s so the 2 s samples don't step.
+    var body: some View {
+        let lighting = Ambient.lighting(level: model.ambient.level, enabled: settings.ambientEnabled)
+        ZStack {
+            // Uniform contrast loss: a bright room washes the whole LCD.
+            Color.white.opacity(0.05 * lighting.washout)
+            // Diagonal glare band from the top-leading corner — a
+            // window reflected in the glass, not a brighten of content.
+            LinearGradient(
+                stops: [
+                    .init(color: .white.opacity(0.08 * lighting.glare), location: 0.1),
+                    .init(color: .white.opacity(0.055 * lighting.glare), location: 0.3),
+                    .init(color: .white.opacity(0), location: 0.55),
+                ],
+                startPoint: UnitPoint(x: 0, y: 0),
+                endPoint: UnitPoint(x: 1, y: 1)
+            )
+        }
+        .allowsHitTesting(false)
+        .animation(.easeInOut(duration: 1.0), value: model.ambient.level)
     }
 }
 
