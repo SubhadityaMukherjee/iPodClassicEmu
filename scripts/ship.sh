@@ -48,16 +48,58 @@ TEAM=$(grep -o 'DEVELOPMENT_TEAM: [0-9A-Z]*' project.yml | awk '{print $2}')
 if [ "$TEAM" != "$TEAM_PAID" ]; then set_team "$TEAM_PAID"; TEAM=$TEAM_PAID; fi
 
 echo "==> Building Release (team $TEAM)..."
+
+# Distinct build number on EVERY ship (not just --tf): bundleVersion is
+# the only externally visible marker of which code the phone runs
+# (`devicectl device info apps` reports it) — during the 2026-12-06
+# cross-navigation hunt, three consecutive "successful" ships all
+# reported 1.0.0(6) and it was impossible to tell what had actually
+# landed on the device.
+BUILD=$(grep -o 'CURRENT_PROJECT_VERSION: "[0-9]*"' project.yml | grep -o '[0-9]*')
+NEW=$((BUILD + 1))
+sed -i '' "s/CURRENT_PROJECT_VERSION: \"$BUILD\"/CURRENT_PROJECT_VERSION: \"$NEW\"/" project.yml
+xcodegen generate >/dev/null
+echo "    build number: $NEW"
+
+# One dedicated DerivedData for shipping: a glob over
+# ~/Library/Developer/Xcode/DerivedData/iPodClassic-* once picked an
+# arbitrary STALE product (six dirs existed from simulator/worktree
+# builds; head -1 grabbed a 6-hour-old binary) — every "ship" after the
+# first silently reinstalled the old code.
+DERIVED=build/ship-derived
 xcodebuild -project $PROJ -scheme $SCHEME -configuration Release \
-  -destination 'generic/platform=iOS' -allowProvisioningUpdates build \
+  -destination 'generic/platform=iOS' -allowProvisioningUpdates \
+  -derivedDataPath "$DERIVED" build \
   > "$LOG" 2>&1 || { grep -E "error:" "$LOG" | head -4; exit 1; }
 echo "==> Build OK"
 
-APP=$(ls -d ~/Library/Developer/Xcode/DerivedData/iPodClassic-*/Build/Products/Release-iphoneos/iPodClassic.app 2>/dev/null | head -1)
-[ -n "$APP" ] || { echo "no Release-iphoneos product found"; exit 1; }
+APP="$DERIVED/Build/Products/Release-iphoneos/iPodClassic.app"
+[ -d "$APP" ] || { echo "no Release-iphoneos product found"; exit 1; }
 
-echo "==> Installing on phone..."
-xcrun devicectl device install app --device "$UDID" "$APP" | grep -E "Installed|error" || true
+# Guard: the product must carry the bumped build number before it goes
+# anywhere near the phone (catches stale-pickup regressions for good).
+PLIST_VER=$(plutil -extract CFBundleVersion raw "$APP/Info.plist" 2>/dev/null || echo "?")
+if [ "$PLIST_VER" != "$NEW" ]; then
+  echo "BUILD STALE: product reports version $PLIST_VER, expected $NEW — refusing to install."
+  exit 1
+fi
+
+# A resident app process serves the OLD build's code even after the
+# bundle is replaced — terminate it so the next launch is cold.
+echo "==> Terminating any running app instance..."
+xcrun devicectl device process terminate --device "$UDID" com.ipodclassic.app >/dev/null 2>&1 || true
+
+echo "==> Installing on phone (build $NEW)..."
+INSTALL_LOG=$(mktemp -t ipod_install)
+# Hard-fail on install errors: this line once piped devicectl through
+# `grep … || true`, which swallowed failures and let ship.sh print
+# "Done" over an install that never landed.
+if ! xcrun devicectl device install app --device "$UDID" "$APP" > "$INSTALL_LOG" 2>&1; then
+  cat "$INSTALL_LOG"
+  echo "INSTALL FAILED — the phone does NOT have this build."
+  exit 1
+fi
+grep -E "Installed" "$INSTALL_LOG" || cat "$INSTALL_LOG"
 
 # VERIFY what actually got embedded — never just assert validity. A
 # dev-signed install dies the day its provisioning profile or any bound
@@ -109,12 +151,8 @@ if ! $want_tf; then
   exit 0
 fi
 
-# Bump the build number for the TestFlight upload.
-BUILD=$(grep -o 'CURRENT_PROJECT_VERSION: "[0-9]*"' project.yml | grep -o '[0-9]*')
-NEW=$((BUILD + 1))
-sed -i '' "s/CURRENT_PROJECT_VERSION: \"$BUILD\"/CURRENT_PROJECT_VERSION: \"$NEW\"/" project.yml
-xcodegen generate >/dev/null
-
+# The build number was already bumped before the Release build above
+# (every ship gets a distinct one).
 echo "==> Archiving for TestFlight (build $NEW)..."
 mkdir -p build
 xcodebuild archive -project $PROJ -scheme $SCHEME \
