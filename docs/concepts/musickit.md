@@ -72,13 +72,13 @@ From then on every `play()` throws until the app is relaunched.
 
 When does the player have no current entry?
 
-- the queue **played out** (the rarer end state: `.stopped`, no entry);
-- the playback service was **reclaimed while the app sat suspended** in
-  the background, so its copy of the queue is gone;
+- the queue **played out** (the confirmed trigger: `.stopped`, no entry);
 - a queue **armed but never played** (the restore-at-launch state) — this
-  one is safe, but it is indistinguishable from the others through the
-  public API: `entries` reads empty and `currentEntry` is nil in all of
-  them.
+  one is safe, but it is indistinguishable from the played-out state
+  through the public API: `entries` reads empty and `currentEntry` is nil
+  in both. (A multi-minute background stay was probed on device and the
+  queue survived suspension — reclamation is not confirmed and not
+  assumed.)
 
 So `PlayerModel` never asks the player "do you have a current entry?".
 It tracks its own flag, `queueLive`, set only by a successful `play()`
