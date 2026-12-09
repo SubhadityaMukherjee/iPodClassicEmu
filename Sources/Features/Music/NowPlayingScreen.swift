@@ -87,6 +87,13 @@ struct NowPlayingScreen: View {
             }
         }
         .onWheel { handle($0) }
+        .onChange(of: player.notice, initial: false) { _, text in
+            // A start that failed outright ("Couldn't Play") — shown once
+            // here, where every song click lands.
+            guard let text else { return }
+            showToast(text)
+            player.clearNotice()
+        }
         .onAppear {
             // QA hook: open the song-options panel for screenshots.
             if ProcessInfo.processInfo.environment["NOW_PLAYING_PANEL"] == "1" {

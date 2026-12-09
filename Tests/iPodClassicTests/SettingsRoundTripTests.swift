@@ -75,6 +75,8 @@ final class SettingsRoundTripTests: XCTestCase {
             ("display.fontScale", \.fontScale, 0, 2),
             ("music.sort.songs", \.songSort, 0, 3),
             ("music.sort.albums", \.albumSort, 0, 2),
+            ("music.sort.albumTracks", \.albumTrackSort, 0, TrackSort.maxIndex),
+            ("music.sort.playlistTracks", \.playlistTrackSort, 0, TrackSort.maxIndex),
             ("device.theme", \.theme, 0, 1),
         ]
         for (key, path, low, high) in cases {
@@ -106,6 +108,8 @@ final class SettingsRoundTripTests: XCTestCase {
             ("display.fontScale", \.fontScale, 0, 2),
             ("music.sort.songs", \.songSort, 0, 3),
             ("music.sort.albums", \.albumSort, 0, 2),
+            ("music.sort.albumTracks", \.albumTrackSort, 0, TrackSort.maxIndex),
+            ("music.sort.playlistTracks", \.playlistTrackSort, 0, TrackSort.maxIndex),
             ("device.theme", \.theme, 0, 1),
         ]
         for (key, path, low, high) in cases {
@@ -168,6 +172,8 @@ final class SettingsRoundTripTests: XCTestCase {
         XCTAssertFalse(s.cameraFront)
         XCTAssertEqual(s.songSort, 0)
         XCTAssertEqual(s.albumSort, 0)
+        XCTAssertEqual(s.albumTrackSort, 0, "album tracks start in track order")
+        XCTAssertEqual(s.playlistTrackSort, 0, "playlist tracks start in playlist order")
         XCTAssertEqual(s.noteFontSize, 14)
         XCTAssertEqual(s.readAloudEngine, "paradee")
         XCTAssertEqual(s.audiobookSpeedIndex, 1)

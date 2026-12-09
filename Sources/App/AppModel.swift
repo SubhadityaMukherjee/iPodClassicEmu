@@ -267,7 +267,15 @@ final class AppModel {
         // QA hook: AUTOPLAY shuffle-plays the real library at launch
         // (device screenshots — ApplicationMusicPlayer is a simulator
         // no-op, so this only bites on hardware).
-        if ProcessInfo.processInfo.environment["AUTOPLAY"] == "1" {
+        if ProcessInfo.processInfo.environment["QA_PLAYER_PROBE"] == "1" {
+            // TEMP QA hook: script the real player through every queue
+            // state (diagnosis of the 2026-12 play/queue hangs); skips
+            // restore so each probe step starts from a known queue.
+            Task { @MainActor in
+                await music.loadLibrary()
+                await PlayerProbe.run(music: music, model: player)
+            }
+        } else if ProcessInfo.processInfo.environment["AUTOPLAY"] == "1" {
             Task { @MainActor in
                 await music.refreshIfStale()
                 let songs = music.songs

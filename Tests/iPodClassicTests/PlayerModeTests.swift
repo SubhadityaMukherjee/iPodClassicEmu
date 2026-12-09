@@ -13,7 +13,9 @@ import MusicKit
 /// a private UserDefaults suite — never `.standard`, which a hosted test
 /// run shares with the LIVE app and the sim's accumulated domain (stale
 /// `playback.shuffle`/`playback.repeat` values from earlier runs once
-/// made these assertions read garbage).
+/// made these assertions read garbage). `PlayerModel` is `@MainActor`
+/// (its state is read by SwiftUI), so the tests run there too.
+@MainActor
 final class PlayerModeTests: XCTestCase {
     /// A fresh model over hermetic settings (and the suite, for raw
     /// out-of-range writes that bypass the clamping setters).

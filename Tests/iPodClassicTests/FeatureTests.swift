@@ -2,6 +2,7 @@ import XCTest
 import Compression
 @testable import iPodClassic
 
+@MainActor
 final class PlayerModelTests: XCTestCase {
     func testVolumeClamps() {
         let player = PlayerModel()

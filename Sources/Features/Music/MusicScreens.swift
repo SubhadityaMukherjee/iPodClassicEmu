@@ -187,6 +187,7 @@ enum MusicListKind {
 /// alike. Play Next puts the song immediately after the current entry;
 /// Add to Queue appends it behind everything already up next.
 @Observable
+@MainActor
 final class SongHoldState {
     /// A real MusicKit song, or (sim QA only — MusicKit Songs can't be
     /// constructed app-side) just a seed title so the panel is exercisable.
@@ -913,8 +914,13 @@ struct AlbumDetailScreen: View {
 
     /// Highlighted row (headers included).
     @State private var selection = 0
-    /// The album's tracks, loaded async on appear.
+    /// The album's tracks in album order, loaded async on appear.
     @State private var tracks: [Song] = []
+    /// `tracks` in the active Sort By order — what the list shows and
+    /// what Play All / a track tap play. Rebuilt only when the tracks or
+    /// the sort change; the empty-then-filled load settles on the sorted
+    /// copy either way, because the load task assigns it last.
+    @State private var sorted: [Song] = []
     /// Transient confirmation message.
     @State private var toast = ""
     /// Hold-center track options (shared panel).
@@ -956,7 +962,11 @@ struct AlbumDetailScreen: View {
         .task(id: albumID) {
             if let album {
                 tracks = await model.music.tracks(forAlbum: album)
+                sorted = TrackSort.sorted(tracks, by: settings.albumTrackSort)
             }
+        }
+        .task(id: settings.albumTrackSort) {
+            sorted = TrackSort.sorted(tracks, by: settings.albumTrackSort)
         }
     }
 
@@ -968,25 +978,27 @@ struct AlbumDetailScreen: View {
         }
     }
 
-    /// View in Cover Flow / Play All / Shuffle Songs action rows.
+    /// View in Cover Flow / Play All / Sort By / Shuffle Songs action rows.
+    /// Sort By sits above Shuffle, mirroring the Songs and Albums lists.
     private var headerItems: [MenuItem] {
         [
             MenuItem(id: "header.coverflow", title: "View in Cover Flow", symbol: "rectangle.stack", showsChevron: false, isActionRow: true),
             MenuItem(id: "header.play", title: "Play All", symbol: "play.fill", showsChevron: false, isActionRow: true),
+            MenuItem(id: "header.sort", title: "Sort By", detail: TrackSort.label(settings.albumTrackSort, natural: "Track Order"), showsChevron: false, isActionRow: true),
             MenuItem(id: "header.shuffle", title: "Shuffle Songs", symbol: "shuffle", showsChevron: false, isActionRow: true),
         ]
     }
 
-    /// Track rows; ids are "track.<songID>" so the thumbnail closure can
-    /// give tracks (and only tracks) the album art.
+    /// Track rows in the active sort; ids are "track.<songID>" so the
+    /// thumbnail closure can give tracks (and only tracks) the album art.
     private var trackItems: [MenuItem] {
-        tracks.enumerated().map { i, s in
+        sorted.enumerated().map { i, s in
             MenuItem(id: "track.\(s.id.rawValue)", title: s.title, subtitle: s.artistName, showsChevron: false)
         }
     }
 
     /// Headers + tracks (the selection's clamp bound).
-    private var totalRows: Int { headerItems.count + tracks.count }
+    private var totalRows: Int { headerItems.count + sorted.count }
 
     /// Wheel input: the hold panel consumes events first; ticks move;
     /// center activates; center-hold on a track opens queue options;
@@ -1001,10 +1013,10 @@ struct AlbumDetailScreen: View {
         case .centerHold:
             // Hold a track row: queue options (Play Next / Add to Queue).
             let idx = selection - headerItems.count
-            guard tracks.indices.contains(idx) else { break }
+            guard sorted.indices.contains(idx) else { break }
             WheelHaptics.shared.ensureRunning()
             WheelHaptics.shared.buttonPress(strength: 0.85)
-            hold.begin(tracks[idx])
+            hold.begin(sorted[idx])
         case .menu:
             model.pop()
         default:
@@ -1012,33 +1024,42 @@ struct AlbumDetailScreen: View {
         }
     }
 
-    /// Center press: row 0 hands the album to Cover Flow, rows 1–2 play or
-    /// shuffle the tracks (guarded until they load — playing the whole
-    /// library instead was a bug, not a fallback), a track row plays from
+    /// Center press: a header runs its action; a track row plays from
     /// that track.
     private func activateCurrent() {
-        guard let album else { return }
-        switch selection {
-        case 0:
-            CoverFlowLaunch.shared.pendingAlbumID = albumID
-            model.push(.coverFlow)
-        case 1:
-            // Guard like PlaylistDetail: playing the whole library because
-            // this album's tracks hadn't finished loading was a surprise,
-            // not a fallback.
-            guard !tracks.isEmpty else { return }
-            model.player.play(tracks)
-            model.push(.nowPlaying)
-        case 2:
-            guard !tracks.isEmpty else { return }
-            model.player.shufflePlay(tracks)
-            model.push(.nowPlaying)
-        default:
+        if selection < headerItems.count {
+            activateHeader(headerItems[selection].id)
+        } else {
             let idx = selection - headerItems.count
-            if tracks.indices.contains(idx) {
-                model.player.play(tracks, startingAt: idx)
+            if sorted.indices.contains(idx) {
+                model.player.play(sorted, startingAt: idx)
                 model.push(.nowPlaying)
             }
+        }
+    }
+
+    /// Runs a header action: Cover Flow handoff, Play All / Shuffle Songs
+    /// over the SORTED tracks (the list is the play order — guarded until
+    /// they load; playing the whole library instead was a bug, not a
+    /// fallback), and Sort By cycling the setting with a light haptic.
+    private func activateHeader(_ id: String) {
+        switch id {
+        case "header.coverflow":
+            CoverFlowLaunch.shared.pendingAlbumID = albumID
+            model.push(.coverFlow)
+        case "header.play":
+            guard !sorted.isEmpty else { return }
+            model.player.play(sorted)
+            model.push(.nowPlaying)
+        case "header.sort":
+            settings.albumTrackSort = (settings.albumTrackSort + 1) % TrackSort.labels.count
+            WheelHaptics.shared.buttonPress(strength: 0.6)
+        case "header.shuffle":
+            guard !sorted.isEmpty else { return }
+            model.player.shufflePlay(sorted)
+            model.push(.nowPlaying)
+        default:
+            break
         }
     }
 }
@@ -1052,8 +1073,12 @@ struct PlaylistDetailScreen: View {
 
     /// Highlighted row (headers included).
     @State private var selection = 0
-    /// The playlist's tracks, loaded async on appear.
+    /// The playlist's tracks in playlist order, loaded async on appear.
     @State private var tracks: [Song] = []
+    /// `tracks` in the active Sort By order — the list, and the order
+    /// Play All / a track tap play. Rebuilt only when the tracks or the
+    /// sort change (see `AlbumDetailScreen.sorted`).
+    @State private var sorted: [Song] = []
     /// Transient confirmation message.
     @State private var toast = ""
     /// Hold-center track options (shared panel).
@@ -1063,22 +1088,24 @@ struct PlaylistDetailScreen: View {
     /// library.
     private var playlist: Playlist? { model.music.playlist(playlistID) }
 
-    /// Play All / Shuffle All action rows.
+    /// Play All / Sort By / Shuffle All action rows (Sort By above
+    /// Shuffle, like the album page and the Songs list).
     private var headerItems: [MenuItem] {
         [
             MenuItem(id: "hdr.play", title: "Play All", symbol: "play.fill", showsChevron: false, isActionRow: true),
+            MenuItem(id: "hdr.sort", title: "Sort By", detail: TrackSort.label(settings.playlistTrackSort, natural: "Playlist Order"), showsChevron: false, isActionRow: true),
             MenuItem(id: "hdr.shuffle", title: "Shuffle All", symbol: "shuffle", showsChevron: false, isActionRow: true),
         ]
     }
     /// Headers + tracks (the selection's clamp bound).
-    private var totalRows: Int { headerItems.count + tracks.count }
+    private var totalRows: Int { headerItems.count + sorted.count }
 
-    /// Playlist track list with Play/Shuffle headers; toast and hold panel
-    /// layered above.
+    /// Playlist track list with Play/Sort/Shuffle headers; toast and hold
+    /// panel layered above.
     var body: some View {
         ZStack {
             MenuList(
-                items: headerItems + tracks.enumerated().map { i, s in
+                items: headerItems + sorted.map { s in
                     MenuItem(id: s.id.rawValue, title: s.title, subtitle: s.artistName, showsChevron: false)
                 },
                 selection: selection, emptyText: "No Songs", style: .twoLine
@@ -1100,7 +1127,11 @@ struct PlaylistDetailScreen: View {
         .task(id: playlistID) {
             if let playlist {
                 tracks = await model.music.tracks(forPlaylist: playlist)
+                sorted = TrackSort.sorted(tracks, by: settings.playlistTrackSort)
             }
+        }
+        .task(id: settings.playlistTrackSort) {
+            sorted = TrackSort.sorted(tracks, by: settings.playlistTrackSort)
         }
     }
 
@@ -1112,39 +1143,54 @@ struct PlaylistDetailScreen: View {
         }
     }
 
-    /// Wheel input: the hold panel consumes events first; headers play or
-    /// shuffle, a track plays from itself; center-hold opens queue
-    /// options; MENU pops.
+    /// Wheel input: the hold panel consumes events first; a header plays
+    /// the sorted list, shuffles it, or cycles Sort By; a track plays from
+    /// itself; center-hold opens queue options; MENU pops.
     private func handle(_ event: ControlEvent) {
         if hold.handle(event, player: model.player, toast: showToast) { return }
         switch event {
         case .tick(let d):
             moveListSelection(&selection, count: totalRows, delta: d, settings: settings)
         case .select:
-            if selection == 0 {
-                guard !tracks.isEmpty else { return }
-                model.player.play(tracks)
-                model.push(.nowPlaying)
-            } else if selection == 1 {
-                guard !tracks.isEmpty else { return }
-                model.player.shufflePlay(tracks)
-                model.push(.nowPlaying)
+            if selection < headerItems.count {
+                activateHeader(headerItems[selection].id)
             } else {
                 let idx = selection - headerItems.count
-                if tracks.indices.contains(idx) {
-                    model.player.play(tracks, startingAt: idx)
+                if sorted.indices.contains(idx) {
+                    model.player.play(sorted, startingAt: idx)
                     model.push(.nowPlaying)
                 }
             }
         case .centerHold:
             // Hold a track row: queue options (Play Next / Add to Queue).
             let idx = selection - headerItems.count
-            guard tracks.indices.contains(idx) else { break }
+            guard sorted.indices.contains(idx) else { break }
             WheelHaptics.shared.ensureRunning()
             WheelHaptics.shared.buttonPress(strength: 0.85)
-            hold.begin(tracks[idx])
+            hold.begin(sorted[idx])
         case .menu:
             model.pop()
+        default:
+            break
+        }
+    }
+
+    /// Runs a header action: Play All / Shuffle All over the SORTED tracks
+    /// (guarded until they load), Sort By cycling the setting with a
+    /// light haptic.
+    private func activateHeader(_ id: String) {
+        switch id {
+        case "hdr.play":
+            guard !sorted.isEmpty else { return }
+            model.player.play(sorted)
+            model.push(.nowPlaying)
+        case "hdr.sort":
+            settings.playlistTrackSort = (settings.playlistTrackSort + 1) % TrackSort.labels.count
+            WheelHaptics.shared.buttonPress(strength: 0.6)
+        case "hdr.shuffle":
+            guard !sorted.isEmpty else { return }
+            model.player.shufflePlay(sorted)
+            model.push(.nowPlaying)
         default:
             break
         }

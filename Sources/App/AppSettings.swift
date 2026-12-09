@@ -63,6 +63,8 @@ final class AppSettings: ObservableObject {
         static let fontScale = "display.fontScale"    // 0 small 1 standard 2 large
         static let songSort = "music.sort.songs"      // 0 title 1 artist 2 duration 3 recent
         static let albumSort = "music.sort.albums"    // 0 title 1 artist 2 recent
+        static let albumTrackSort = "music.sort.albumTracks"          // 0 track order, then TrackSort.labels
+        static let playlistTrackSort = "music.sort.playlistTracks"    // 0 playlist order, then TrackSort.labels
         static let noteFont = "notes.fontSize"        // points; note editor text
         static let audiobookVoicePrefix = "audiobook.voice."  // + engine id → per-engine voice
         static let audiobookSpeed = "audiobook.speed"     // index into AudiobookModel.speeds
@@ -238,6 +240,19 @@ final class AppSettings: ObservableObject {
     /// Clamped at read and write.
     var albumSort: Int {
         get { min(2, max(0, int(K.albumSort, 0))) } set { objectWillChange.send(); store(min(2, max(0, newValue)), K.albumSort) }
+    }
+    /// Sort order for an album's track list (the Sort By row above
+    /// Shuffle): 0 Track Order, then `TrackSort.labels` by index.
+    /// Clamped at read and write.
+    var albumTrackSort: Int {
+        get { min(TrackSort.maxIndex, max(0, int(K.albumTrackSort, 0))) }
+        set { objectWillChange.send(); store(min(TrackSort.maxIndex, max(0, newValue)), K.albumTrackSort) }
+    }
+    /// Sort order for a playlist's track list: 0 Playlist Order, then
+    /// `TrackSort.labels` by index. Clamped at read and write.
+    var playlistTrackSort: Int {
+        get { min(TrackSort.maxIndex, max(0, int(K.playlistTrackSort, 0))) }
+        set { objectWillChange.send(); store(min(TrackSort.maxIndex, max(0, newValue)), K.playlistTrackSort) }
     }
 
     /// Device theme: 0 black, 1 silver. Clamped at read and write —

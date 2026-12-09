@@ -52,12 +52,14 @@ struct iPodClassicApp: App {
 
         // Force-quit / crash insurance: scenePhase .background doesn't run
         // when the app is swiped away or killed, so persist the session on
-        // terminate too. saveSession is idempotent.
+        // terminate too. saveSession is idempotent. The observer block is
+        // delivered on the main queue but isn't actor-isolated, and the
+        // player model is @MainActor — hence the assertion.
         let sessionPlayer = model.player
         NotificationCenter.default.addObserver(
             forName: UIApplication.willTerminateNotification,
             object: nil, queue: .main
-        ) { _ in sessionPlayer.saveSession() }
+        ) { _ in MainActor.assumeIsolated { sessionPlayer.saveSession() } }
         // Apple's artwork CDN serves long-lived cache headers, but the
         // default shared URLCache is tiny — album grids re-downloaded
         // covers on every scroll round-trip and relaunch. Give it room

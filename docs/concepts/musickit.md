@@ -60,6 +60,43 @@ array**, every 0.5s poll tick:
 - There is **no `volume`** on this player — see
   [mpvolumeview.md](mpvolumeview.md).
 
+### The insert trap: only into a queue the player holds
+
+`queue.insert(song, position: .afterCurrentEntry)` looks like an ordinary
+async call. It is not safe in every state. The app's queue actually lives
+in a separate Apple process, `RemotePlayerService`, and the insert names
+the entry to insert *after*. When the player no longer has a current
+entry, that lookup throws inside the service — an uncaught Objective-C
+exception (`_componentsForContentItemID:`) that **aborts the process**.
+From then on every `play()` throws until the app is relaunched.
+
+When does the player have no current entry?
+
+- the queue **played out** (the rarer end state: `.stopped`, no entry);
+- the playback service was **reclaimed while the app sat suspended** in
+  the background, so its copy of the queue is gone;
+- a queue **armed but never played** (the restore-at-launch state) — this
+  one is safe, but it is indistinguishable from the others through the
+  public API: `entries` reads empty and `currentEntry` is nil in all of
+  them.
+
+So `PlayerModel` never asks the player "do you have a current entry?".
+It tracks its own flag, `queueLive`, set only by a successful `play()`
+and cleared by `.stopped` — and issues an insert **only** while that flag
+is set. In every other state the bookkeeping queue is the source of
+truth: an add is mirrored into it, and the next play re-sends the whole
+queue with `Queue(for:startingAt:)`, an assignment that is safe in every
+player state observed on device.
+
+Two more facts measured on device (iPhone 16e, iOS 27.3) and relied on:
+
+- A **seek before the first `play()` is silently dropped** — a restored
+  position has to be applied after playback has actually started.
+- A finished queue parks `.paused` at 0:00, and plain `play()` then
+  **restarts the finished track**. `PlayerModel` detects the end of the
+  queue (stopped at 0:00 right after the final seconds were playing) and
+  continues with whatever was queued after the end instead.
+
 ## Persistence
 
 The playback session (queue of song IDs, index, position) is
