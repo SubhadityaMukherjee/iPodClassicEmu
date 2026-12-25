@@ -72,6 +72,21 @@ final class ReaderBookkeepingTests: XCTestCase {
                        "the latest wheel page turn wins")
     }
 
+    func testAnchorSeedKeepsFirstJumpOriginAcrossHoldRepeat() {
+        var back = ReaderBookkeeping.BackToPageAnchor()
+        // A held prev/next fires every ~0.18 s: only the FIRST jump may
+        // seed, so the anchor keeps pointing at the page the user was
+        // reading before the mis-tap run began.
+        back.seedIfEmpty(ReaderBookkeeping.ReadingAnchor(chapter: 3, fraction: 0.7))
+        back.seedIfEmpty(ReaderBookkeeping.ReadingAnchor(chapter: 2, fraction: 0))
+        back.seedIfEmpty(ReaderBookkeeping.ReadingAnchor(chapter: 1, fraction: 0))
+        XCTAssertEqual(back.anchor, ReaderBookkeeping.ReadingAnchor(chapter: 3, fraction: 0.7),
+                       "repeated jumps keep the first jump's origin")
+        // A wheel page turn after the run is deliberate reading again.
+        back.record(ReaderBookkeeping.ReadingAnchor(chapter: 1, fraction: 0.5))
+        XCTAssertEqual(back.anchor?.chapter, 1, "wheel turns still overwrite the seed")
+    }
+
     func testRestoreNeedsLiveScrollOnlyForSameChapter() {
         let anchor = ReaderBookkeeping.ReadingAnchor(chapter: 2, fraction: 0.5)
         XCTAssertTrue(ReaderBookkeeping.restoreNeedsLiveScroll(anchor, wasChapter: 2),

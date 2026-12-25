@@ -113,6 +113,7 @@ struct TitleBarView: View {
 
             Spacer(minLength: 10)
 
+            readAloudDot
             playGlyph
 
             BatteryIcon(level: model.batteryLevel, charging: model.batteryCharging)
@@ -125,6 +126,30 @@ struct TitleBarView: View {
         }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { now = $0 }
     }
+
+    /// Mac-style "something is speaking" dot for Read Aloud only (music
+    /// keeps its own ▶/❙❙ glyphs): solid while the book is being read
+    /// aloud, a hollow ring while paused mid-book, nothing when idle.
+    /// The dot is the at-a-glance proof on ANY screen that read-aloud
+    /// is running — including the auto-restart's "recovering" window.
+    @ViewBuilder
+    private var readAloudDot: some View {
+        switch model.audiobook.state {
+        case .playing, .downloading, .loading:
+            Circle().fill(readingDotColor)
+                .frame(width: 7, height: 7)
+                .padding(.trailing, 5)
+        case .paused:
+            Circle().strokeBorder(readingDotColor, lineWidth: 1.5)
+                .frame(width: 7, height: 7)
+                .padding(.trailing, 5)
+        case .failed, .idle:
+            EmptyView()
+        }
+    }
+
+    /// Dot ink: the title bar's blue, matching the play/pause glyphs.
+    private var readingDotColor: Color { Color(red: 0.18, green: 0.38, blue: 0.80) }
 
     /// Classic status glyphs: ▶ while playing, ❙❙ when paused mid-song.
     @ViewBuilder

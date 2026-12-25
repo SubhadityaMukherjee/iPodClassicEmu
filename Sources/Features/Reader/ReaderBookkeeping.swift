@@ -95,20 +95,33 @@ enum ReaderBookkeeping {
     /// Back-to-Page anchor lifecycle: WHEEL page turns record the
     /// position the user last READ; chapter jumps (prev/next, Contents
     /// picks) and the rolling autosave deliberately do NOT — they would
-    /// overwrite the reading spot with wherever a mis-tap landed.
-    /// Activation consumes one-shot so repeated holds can't bounce
-    /// between two positions. `anchor` is read-only outside this type
-    /// and `record` is its only writer — the jump paths stay honest by
-    /// construction.
+    /// overwrite the reading spot with wherever a mis-tap landed. The
+    /// one exception is a jump from a spot with NO anchor: the FIRST
+    /// prev/next tap seeds the pre-jump position (hold-repeat then
+    /// fires the button every ~0.18 s — without the seed, a held
+    /// button left nothing to go back to). Activation consumes
+    /// one-shot so repeated holds can't bounce between two positions.
+    /// `anchor` is read-only outside this type; `record` and
+    /// `seedIfEmpty` are its only writers.
     struct BackToPageAnchor {
         /// The snapshot; nil until the first wheel page turn after the
-        /// book opens (or after a restore consumed the previous one).
+        /// book opens (or after a jump seeds it, or after a restore
+        /// consumed the previous one).
         private(set) var anchor: ReadingAnchor?
 
-        /// Records a wheel page turn — the ONLY writer. Jumps and
-        /// autosaves call nothing here by design (see the type summary).
+        /// Records a wheel page turn — overwrites unconditionally,
+        /// because a wheel turn IS reading.
         mutating func record(_ newAnchor: ReadingAnchor) {
             anchor = newAnchor
+        }
+
+        /// Records a jump's ORIGIN, but only when no anchor exists — a
+        /// run of mis-taps (hold-repeat fires every ~0.18 s) must keep
+        /// pointing at the page BEFORE the first tap, not chase the
+        /// jumps. Wheel turns after the run overwrite it as normal,
+        /// because that is deliberate reading again.
+        mutating func seedIfEmpty(_ origin: ReadingAnchor) {
+            if anchor == nil { anchor = origin }
         }
 
         /// Takes the anchor for a restore. One-shot: clears it, so a

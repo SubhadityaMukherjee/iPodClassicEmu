@@ -1423,6 +1423,18 @@ struct BookScreen: View {
     /// and restore the new one near its bottom.
     private func stepChapter(_ delta: Int) {
         guard var b = book else { return }
+        // Seed the Back-to-Page anchor with the ORIGIN of this jump —
+        // but only the FIRST one (seedIfEmpty): a held prev/next fires
+        // every ~0.18 s, and chasing each jump would lose the page the
+        // user was actually reading before the mis-tap run began.
+        // Hold center → Back to Page then restores this spot one-shot.
+        if isPDFOriginal {
+            backToPage.seedIfEmpty(ReaderBookkeeping.ReadingAnchor(
+                chapter: pdfController.currentPageIndex, fraction: 0))
+        } else {
+            backToPage.seedIfEmpty(ReaderBookkeeping.ReadingAnchor(
+                chapter: chapterIndex(of: b), fraction: liveFraction))
+        }
         if isPDFOriginal {
             if delta > 0 { pdfController.nextPage() } else { pdfController.prevPage() }
             b.chapterIndex = pdfController.currentPageIndex
@@ -1449,7 +1461,8 @@ struct BookScreen: View {
     /// Deliberately does NOT touch the Back-to-Page anchor: the autosave
     /// also runs right after a jump (up to 6 s later), and sampling the
     /// post-jump position here would overwrite the place the user last
-    /// READ — the tick handlers below are the only anchor writers.
+    /// READ — the tick handlers and `stepChapter`'s first-jump seed are
+    /// the only anchor writers.
     private func saveLocation() {
         guard var b = book else { return }
         if isPDFOriginal {

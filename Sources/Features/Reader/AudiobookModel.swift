@@ -462,6 +462,11 @@ final class AudiobookModel {
     /// run stalled exactly here). Real page playback covers the gaps
     /// between syntheses; this covers the syntheses themselves.
     private let synthKeepAlive = SilentKeepAlive()
+    /// Auto-restarts used by the current session (`scheduleRestart`).
+    /// Reset on user-initiated `start` and on a fully spoken chapter —
+    /// a healthy chapter means the engine works, so an hours-long
+    /// session keeps its full recovery budget for late-night stalls.
+    private var restartsUsed = 0
 
     /// Production wiring: the real engine and voice store.
     convenience init() {
@@ -513,6 +518,7 @@ final class AudiobookModel {
     /// stopped first.
     func start(provider: AudiobookPageProvider) {
         stop()
+        restartsUsed = 0
         // Settings → Read Aloud is the single voice editor: re-read the
         // stored choice for the CURRENT engine every start (the in-book
         // panel no longer cycles voices, so without this a Settings
@@ -555,6 +561,37 @@ final class AudiobookModel {
         synthWindows = 0
         if state != .idle { state = .idle }
         page = 0
+    }
+
+    /// Self-restart after a hard failure. The device log showed a whole
+    /// night of reading die to ONE transient CoreML stall ("Timeout
+    /// occurred while computing the asynchronous prediction") — the
+    /// old catch treated any throw as fatal and parked the book. The
+    /// engine is fine a few seconds later, so: back off (5 s per
+    /// attempt already used), then re-enter `runLoop`, which re-syncs
+    /// to the page the reader shows — playback resumes mid-chapter,
+    /// not from the book's start. Bounded to 3 attempts per session
+    /// (reset by `start` and by a fully spoken chapter); a genuinely
+    /// dead engine stops after the budget instead of spinning.
+    ///
+    /// Concept: swift-async-await → docs/concepts/swift-async-await.md
+    private func scheduleRestart(after reason: String) {
+        guard restartsUsed < 3, provider != nil else {
+            state = .failed(reason)
+            return
+        }
+        restartsUsed += 1
+        let attempt = restartsUsed
+        Logger(subsystem: "com.ipodclassic.app", category: "tts")
+            .notice("auto-restart #\(attempt) after: \(reason, privacy: .public)")
+        segmentNote = "recovering — \(reason)"
+        writeStatus()
+        let delay = UInt64(restartsUsed) * 5_000_000_000
+        loop = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: delay)
+            guard let self, !Task.isCancelled else { return }
+            await self.runLoop()
+        }
     }
 
     /// The reader's page changed underneath playback (wheel, chapter
@@ -665,9 +702,9 @@ final class AudiobookModel {
                     // it on the same tick the audio starts.
                     engine.seekRequested = false
                     guard engine.start(buffer) else {
-                        // Playback failed to start — stop with the reason
-                        // visible (the engine note stays in the status).
-                        state = .failed("Audio playback failed")
+                        // Playback failed to start — try to recover (the
+                        // engine note stays in the status file).
+                        scheduleRestart(after: "Audio playback failed")
                         return
                     }
                     // Prefetch NOW, while the page plays — synthesis is
@@ -723,7 +760,7 @@ final class AudiobookModel {
                             .notice("no audio rendered (\(rendered, privacy: .public)s of \(seconds, privacy: .public)s)")
                         segmentNote = "stopped after \(Int(rendered))s of \(Int(seconds))s"
                         writeStatus()
-                        state = .failed("Audio playback failed")
+                        scheduleRestart(after: "Audio playback failed")
                         return
                     }
                     if seeked {
@@ -741,18 +778,22 @@ final class AudiobookModel {
                 } catch {
                     Logger(subsystem: "com.ipodclassic.app", category: "tts")
                         .notice("synth failed: \(error.localizedDescription, privacy: .public)")
-                    // Surface the underlying message — the voice store's
-                    // errors are user-meaningful ("needs a real device",
-                    // download failures); a generic label hid them.
-                    state = .failed(error.localizedDescription.isEmpty ? "Speech failed" : error.localizedDescription)
+                    // Recover instead of dying: CoreML prediction timeouts
+                    // ("Timeout occurred while computing the asynchronous
+                    // prediction") are transient ANE stalls — a whole night
+                    // of reading died to one. The voice store's real errors
+                    // ("needs a real device", download failures) exhaust
+                    // the restart budget and then surface verbatim.
+                    scheduleRestart(after: error.localizedDescription.isEmpty ? "Speech failed" : error.localizedDescription)
                     return
                 }
             }
-            // Chapter finished — walk forward; at the book's end, stop.
-            let moved = provider.stepChapter(1)
-            Logger(subsystem: "com.ipodclassic.app", category: "tts")
-                .notice("chapter done, advanced=\(moved, privacy: .public)")
-            if !moved { break }
+        // Chapter finished — walk forward; at the book's end, stop.
+        let moved = provider.stepChapter(1)
+        Logger(subsystem: "com.ipodclassic.app", category: "tts")
+            .notice("chapter done, advanced=\(moved, privacy: .public)")
+        if moved { restartsUsed = 0 } // healthy chapter → fresh recovery budget
+        if !moved { break }
         }
         if state == .playing || state == .paused { state = .idle }
     }
