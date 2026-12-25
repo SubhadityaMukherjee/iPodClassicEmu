@@ -75,6 +75,51 @@ final class E2ETests: XCTestCase {
                       "Reader title bar missing")
     }
 
+    /// Select Multiple on the Books list: hold a book → Select Multiple →
+    /// center picks it → hold center → "Delete 1 Item" → the permanent
+    /// confirm panel (Cancel preselected) → Delete removes the book.
+    /// Books have no trash, so this is the one list where multi-delete
+    /// is permanent — which is why it gets the extra confirm.
+    @MainActor
+    func testReaderSelectMultipleDeletesPickedBooks() throws {
+        let app = launch(start: "readerBooks", extra: ["READER_SEED": "1"])
+        let wheelEl = wheel(app)
+        XCTAssertTrue(app.staticTexts["QA Seed Book"].waitForExistence(timeout: 5),
+                      "seeded book row missing from the Books list")
+
+        // "Add from Files" is row 0; the seeded book is row 1.
+        tick(wheelEl)
+        wheelEl.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.0)
+        XCTAssertTrue(app.staticTexts["Select Multiple"].waitForExistence(timeout: 3),
+                      "Book Options panel did not open")
+        app.staticTexts["Select Multiple"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Add from Files"].waitForNonExistence(timeout: 3),
+                      "select mode should hide the action row")
+
+        // Select mode starts on the book; center picks it, hold center
+        // opens the trash/cancel panel.
+        wheelCenterTap(wheelEl)
+        wheelEl.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.0)
+        XCTAssertTrue(app.staticTexts["Delete 1 Item"].waitForExistence(timeout: 3),
+                      "multi-select panel did not show the picked count")
+        // The confirm row is preselected: center on the wheel runs it.
+        wheelCenterTap(wheelEl)
+
+        // Confirm panel: Cancel is preselected — one tick down, delete.
+        let warning = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "will be removed.")).firstMatch
+        XCTAssertTrue(warning.waitForExistence(timeout: 3),
+                      "permanent multi-delete confirm panel did not open")
+        tick(wheelEl)
+        wheelCenterTap(wheelEl)
+        // The "Add from Files" row always stays, so the list never shows
+        // its empty text — assert the book's own row is gone instead.
+        XCTAssertTrue(app.staticTexts["QA Seed Book"].waitForNonExistence(timeout: 5),
+                      "picked book was not deleted")
+        XCTAssertTrue(app.staticTexts["Add from Files"].exists,
+                      "leaving select mode should bring the action row back")
+    }
+
     @MainActor
     func testReaderBackToPageRestoresPosition() throws {
         // READER_SEED writes + registers a 3-chapter book so this test
@@ -247,8 +292,10 @@ final class E2ETests: XCTestCase {
         let app = launchSeeded()
         let wheelEl = wheel(app)
 
-        // Full seed: the clock row (Timer) is the 17th item — 16 ticks down.
-        for _ in 0..<16 { tick(wheelEl) }
+        // Full seed rows after the 10 fixed ones: Recents header, Book,
+        // Article, Binaural, Playlist, Album, Recording, Timer — the clock
+        // row is index 17, so 17 ticks down.
+        for _ in 0..<17 { tick(wheelEl) }
         XCTAssertTrue(app.staticTexts["Recents"].waitForExistence(timeout: 3),
                       "Recents header missing")
         // The row shows the persisted duration (RESET_DEFAULTS → 5 min).
@@ -276,8 +323,9 @@ final class E2ETests: XCTestCase {
         let app = launchSeeded()
         let wheelEl = wheel(app)
 
-        // The recording row is the 16th item — 15 ticks down.
-        for _ in 0..<15 { tick(wheelEl) }
+        // The recording row is index 16 (see the row list in
+        // testRecentsTimerStartsWithSameDuration) — 16 ticks down.
+        for _ in 0..<16 { tick(wheelEl) }
         XCTAssertTrue(app.staticTexts["Recents"].waitForExistence(timeout: 3),
                       "Recents header missing")
 
@@ -392,6 +440,12 @@ final class E2ETests: XCTestCase {
         // either way the route landed).
         XCTAssertTrue(app.staticTexts["All Photos"].waitForExistence(timeout: 3),
                       "Open Photos did not push the photo grid")
+
+        // First time on a simulator, pushing the grid raises the photo
+        // permission prompt. Grant it BEFORE tapping again: an unhandled
+        // alert is auto-cancelled by XCTest on the next tap, which denies
+        // photo access for every later test (see PermissionAlertHelpers).
+        grantPendingPermissionAlert()
 
         // MENU pops the grid back to the camera.
         menu(wheelEl)

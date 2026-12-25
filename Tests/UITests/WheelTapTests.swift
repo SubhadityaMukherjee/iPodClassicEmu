@@ -138,6 +138,10 @@ final class WheelTapTests: XCTestCase {
         // unauthorized, or populated (PhotosE2ETests may have granted access).
         XCTAssertTrue(app.staticTexts["All Photos"].waitForExistence(timeout: 3),
                       "Photos screen did not open")
+        // A first-ever visit raises the photo permission prompt — grant it
+        // before the center tap below (which lands on the alert's "Limit
+        // Access…" button) and before any drag. See PermissionAlertHelpers.
+        grantPendingPermissionAlert()
 
         // Center again on the Photos screen: with no library/no access it's
         // a no-op; with photos it opens photo #0. Either way ONLY the top

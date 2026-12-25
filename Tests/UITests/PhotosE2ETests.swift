@@ -3,7 +3,9 @@ import XCTest
 /// Photos gallery E2E: the wheel navigates the grid, center opens the
 /// photo the blue frame is on (not photo #0 — that was a load race), and
 /// thumbnails decode at display resolution (not blurry). Requires photos
-/// in the simulator library; skips gracefully on an empty library.
+/// in the simulator library, and grants the permission prompt itself
+/// (shared `grantPendingPermissionAlert`); skips with instructions when
+/// photo access is already denied on the simulator.
 /// Screenshots are attached for visual QA of thumbnail sharpness.
 final class PhotosE2ETests: XCTestCase {
     override func setUpWithError() throws {
@@ -28,21 +30,6 @@ final class PhotosE2ETests: XCTestCase {
             sleep(1)
         }
         return app
-    }
-
-    /// A fresh install triggers the full-library permission prompt when
-    /// Photos opens; grant it so the grid can load (labels vary slightly
-    /// across iOS versions).
-    @MainActor
-    private func grantPhotosAccessIfNeeded() {
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        for label in ["Allow Full Access", "Allow Access to All Photos", "Allow"] {
-            let button = springboard.buttons[label]
-            if button.waitForExistence(timeout: 2) {
-                button.tap()
-                return
-            }
-        }
     }
 
     @MainActor
@@ -89,7 +76,15 @@ final class PhotosE2ETests: XCTestCase {
         center(wheelEl)
         XCTAssertTrue(app.staticTexts["All Photos"].waitForExistence(timeout: 5),
                       "Photos grid did not open")
-        grantPhotosAccessIfNeeded()
+        grantPendingPermissionAlert(timeout: 5)
+
+        // No alert and still no access: the permission was DENIED on this
+        // simulator at some point, and a denied app is never prompted
+        // again — nothing here can undo that from inside the test.
+        sleep(3)
+        if app.staticTexts["Allow photo access to see your gallery."].exists {
+            throw XCTSkip("Photo access is denied on this simulator. Reset it and rerun: xcrun simctl privacy booted reset photos com.ipodclassic.app")
+        }
 
         // Wait for the library fetch; an empty sim library skips the rest.
         sleep(3)
@@ -123,9 +118,10 @@ final class PhotosE2ETests: XCTestCase {
         let app = launch(seedRecents: true)
         let wheelEl = wheel(app)
 
-        // Walk to the Recents section: 12 items with the full seed, the
-        // binaural row is the 13th (after the book row).
-        for _ in 0..<12 { tick(wheelEl) }
+        // Walk to the Recents section: with the full seed the rows after
+        // the 10 fixed ones are Recents header, Book, Article, Binaural —
+        // the binaural row is index 13, so 13 ticks down.
+        for _ in 0..<13 { tick(wheelEl) }
         XCTAssertTrue(app.staticTexts["Recents"].waitForExistence(timeout: 3),
                       "Recents header missing")
         XCTAssertTrue(app.staticTexts["QA Binaural"].waitForExistence(timeout: 3),

@@ -467,6 +467,15 @@ final class AudiobookModel {
     /// a healthy chapter means the engine works, so an hours-long
     /// session keeps its full recovery budget for late-night stalls.
     private var restartsUsed = 0
+    /// Gap between the loop's playback polls. A test seam: the real
+    /// 0.5 s makes the recovery paths (interruption grace, dead-backend
+    /// restarts) take minutes; tests shrink it to milliseconds.
+    var pollInterval: UInt64 = 500_000_000
+    /// Delay before auto-restart attempt N (1-based): 5 s, 10 s, 15 s.
+    /// A test seam for the same reason as `pollInterval`.
+    /// - Parameter attempt: the restart number about to run.
+    /// - Returns: the delay in nanoseconds.
+    var restartDelay: (Int) -> UInt64 = { UInt64($0) * 5_000_000_000 }
 
     /// Production wiring: the real engine and voice store.
     convenience init() {
@@ -586,7 +595,7 @@ final class AudiobookModel {
             .notice("auto-restart #\(attempt) after: \(reason, privacy: .public)")
         segmentNote = "recovering — \(reason)"
         writeStatus()
-        let delay = UInt64(restartsUsed) * 5_000_000_000
+        let delay = restartDelay(restartsUsed)
         loop = Task { [weak self] in
             try? await Task.sleep(nanoseconds: delay)
             guard let self, !Task.isCancelled else { return }
@@ -749,7 +758,7 @@ final class AudiobookModel {
                                 break // ~1 s past a natural end = page done
                             }
                         }
-                        try? await Task.sleep(nanoseconds: 500_000_000)
+                        try? await Task.sleep(nanoseconds: pollInterval)
                     }
                     if Task.isCancelled { return }
                     // A page that "ended" without ever rendering is a dead

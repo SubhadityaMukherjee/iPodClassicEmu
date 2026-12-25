@@ -45,7 +45,16 @@ final class RecorderModel {
     /// retried (it races widget-extension registration on fresh installs),
     /// the retry re-derives its count-up base from the true elapsed value.
     /// Concept: Live Activities → docs/concepts/activitykit-live-activities.md
-    init() {
+    /// Documents root the Recordings and .trash folders hang off. nil
+    /// (the app) = the real Documents; tests inject a temp dir so they
+    /// never touch the runner's own files (especially via
+    /// `emptyTrash()`).
+    private let rootOverride: URL?
+
+    /// - Parameter rootOverride: Documents root to use instead of the
+    ///   real one; nil (the default, used by the app) means Documents.
+    init(rootOverride: URL? = nil) {
+        self.rootOverride = rootOverride
         // Live Activities retry on first-launch races with the true
         // elapsed base, provided here.
         LiveActivityManager.recorderElapsedProvider = { [weak self] in self?.elapsed ?? 0 }
@@ -148,7 +157,7 @@ final class RecorderModel {
     /// access so callers never need to bootstrap the directory.
     /// Concept: FileManager & sandbox → docs/concepts/filemanager-and-sandbox.md
     var recordingsURL: URL {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let docs = rootOverride ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let dir = docs.appendingPathComponent("Recordings", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
@@ -385,6 +394,18 @@ final class RecorderModel {
         if playingID == file.id { stopPlayback() }
         try? FileManager.default.removeItem(at: file.url)
         TranscriptStore.remove(for: file.id)
+        loadTrash()
+    }
+
+    /// Deletes EVERY trashed memo for good — the Delete All row in the
+    /// Recently Deleted screen. Removes each file AND its transcript
+    /// sidecar entry (no orphaned transcripts), then reloads the list.
+    func emptyTrash() {
+        if let playing = playingID, trash.contains(where: { $0.id == playing }) { stopPlayback() }
+        for file in trash {
+            try? FileManager.default.removeItem(at: file.url)
+            TranscriptStore.remove(for: file.id)
+        }
         loadTrash()
     }
 

@@ -1,8 +1,10 @@
 import SwiftUI
 
 /// Notes list: New Note row plus existing notes; hold center for options
-/// (Share / Delete — delete goes to the Trash, recoverable from the
-/// Trash row at the bottom).
+/// (Share / Delete / Select Multiple / Cancel — delete goes to the
+/// Trash, recoverable from the Trash row at the bottom). Select Multiple
+/// switches the list to checkmark rows: center picks, hold center offers
+/// trashing everything picked.
 struct NotesListScreen: View {
     @Environment(AppModel.self) private var model
     @EnvironmentObject private var settings: AppSettings
@@ -10,8 +12,8 @@ struct NotesListScreen: View {
     /// Current toast message; an empty string means no toast is showing.
     @State private var toast = ""
 
-    /// The menu list, with toast and hold-panel layered over it while
-    /// either is active.
+    /// The menu list, with toast, hold-panel and multi-select panel
+    /// layered over it while any is active.
     ///
     /// Concept: SwiftUI body → docs/concepts/swiftui-views-and-state.md
     var body: some View {
@@ -30,6 +32,15 @@ struct NotesListScreen: View {
                 ModalHost { holdPanel }
                     .zIndex(3)
             }
+            if multiPanelOpen {
+                ModalHost {
+                    MultiSelectPanel(count: multi.count, confirmTitle: "Trash",
+                                     selection: multi.panelSelection,
+                                     onConfirm: trashPicked,
+                                     onCancel: { multiPanelOpen = false })
+                }
+                .zIndex(4)
+            }
         }
         .onWheel { handle($0) }
         .onAppear {
@@ -43,36 +54,105 @@ struct NotesListScreen: View {
         }
     }
 
-    /// Rows shown in the menu list: a fixed "New Note" row, one row per
-    /// note (preview subtitle, friendly date), and — only while the
-    /// trash holds something — a "Trash" row with a count. The sentinel
-    /// ids "__new__"/"__trash__" mark the action rows apart from note
-    /// filenames, which are themselves row ids.
-    private var listItems: [MenuItem] {
-        var items = [MenuItem(id: "__new__", title: "New Note", symbol: "plus.square", showsChevron: false)]
-        items.append(contentsOf: model.notes.notes.map { note in
+    /// One row per note (title, preview subtitle, friendly date).
+    private var noteRows: [MenuItem] {
+        model.notes.notes.map { note in
             MenuItem(id: note.id, title: note.name, subtitle: note.preview.isEmpty ? nil : note.preview, detail: TimeFormat.friendly(note.date), showsChevron: true)
-        })
+        }
+    }
+
+    /// The notes list: a fixed "New Note" row, `noteRows`, and — only
+    /// while the trash holds something — a "Trash" row with a count. The
+    /// sentinel ids "__new__"/"__trash__" mark the action rows apart
+    /// from note filenames, which are themselves row ids.
+    ///
+    /// Select mode instead shows ONLY the notes with checkmark
+    /// decoration — every row is a pickable target.
+    private var listItems: [MenuItem] {
+        if multi.isActive {
+            return noteRows.map { multi.decorate($0) }
+        }
+        var items = [MenuItem(id: "__new__", title: "New Note", symbol: "plus.square", showsChevron: false)]
+        items.append(contentsOf: noteRows)
         if !model.notes.trash.isEmpty {
             items.append(MenuItem(id: "__trash__", title: "Trash", detail: "\(model.notes.trash.count)", symbol: "trash", showsChevron: false))
         }
         return items
     }
 
+    /// Trashes every picked note in one go, then leaves select mode.
+    /// Each trash is the same recoverable move the single-note panel
+    /// uses, so a multi-delete is undoable from the Trash row.
+    private func trashPicked() {
+        for id in multi.picked {
+            model.notes.trash(id)
+        }
+        let n = multi.count
+        multiPanelOpen = false
+        multi.end()
+        selection = 0
+        showToast("Moved \(n) to Trash")
+    }
+
     /// Wheel/button routing for the notes list.
     ///
-    /// Two modes. While the hold panel is open, ticks move its three-row
-    /// selection and center runs the highlighted action; MENU closes it.
-    /// Otherwise: ticks move the list selection, center activates the
-    /// selected row (create + open the editor, open the Trash, or open
-    /// the note), hold-center opens Note Options for real notes, and
-    /// MENU pops the screen. Panel deletes skip a confirm step — they
-    /// land in the recoverable Trash, and the toast says so.
+    /// Modes, innermost first. The multi-select panel: ticks flip between
+    /// its two rows, center runs the highlighted one, MENU closes it.
+    /// Select mode: ticks move the list selection, center toggles the
+    /// pick, hold-center opens the trash/cancel panel, MENU leaves select
+    /// mode. Hold panel: ticks move its four-row selection and center
+    /// runs the highlighted action; MENU closes it. Otherwise: ticks move
+    /// the list selection, center activates the selected row (create +
+    /// open the editor, open the Trash, or open the note), hold-center
+    /// opens Note Options for real notes, and MENU pops the screen.
+    /// Panel deletes skip a confirm step — they land in the recoverable
+    /// Trash, and the toast says so.
     private func handle(_ event: ControlEvent) {
+        if multiPanelOpen {
+            switch event {
+            case .tick(let d):
+                multi.panelSelection = multi.panelSelection == 0 ? 1 : 0
+                WheelFeedback.tick(dir: d)
+            case .select:
+                if multi.panelSelection == 0, multi.count > 0 {
+                    trashPicked()
+                } else {
+                    multiPanelOpen = false
+                }
+            case .menu, .menuHold:
+                multiPanelOpen = false
+            default:
+                break
+            }
+            return
+        }
+        if multi.isActive {
+            switch event {
+            case .tick(let d):
+                moveListSelection(&selection, count: listItems.count, delta: d, settings: settings)
+            case .select:
+                if listItems.indices.contains(selection) {
+                    _ = multi.toggle(listItems[selection].id)
+                }
+            case .centerHold:
+                guard !listItems.isEmpty else { break }
+                WheelHaptics.shared.ensureRunning()
+                WheelHaptics.shared.buttonPress(strength: 0.85)
+                multi.panelSelection = 0
+                multiPanelOpen = true
+            case .menu, .menuHold:
+                // MENU backs out of select mode entirely (not the screen).
+                multi.end()
+                selection = 0
+            default:
+                break
+            }
+            return
+        }
         if holdItem != nil {
             switch event {
             case .tick(let d):
-                holdSelection = min(2, max(0, holdSelection + (d > 0 ? 1 : -1)))
+                holdSelection = min(3, max(0, holdSelection + (d > 0 ? 1 : -1)))
                 WheelFeedback.tick(dir: d)
             case .select:
                 switch holdSelection {
@@ -86,6 +166,11 @@ struct NotesListScreen: View {
                         showToast("Moved to Trash")
                     }
                     holdItem = nil
+                case 2:
+                    // Select Multiple: checkmark rows, center toggles.
+                    holdItem = nil
+                    multi.begin()
+                    selection = 0
                 default: holdItem = nil
                 }
             case .menu, .menuHold:
@@ -131,8 +216,14 @@ struct NotesListScreen: View {
 
     /// Filename of the note whose Note Options panel is open; nil = closed.
     @State private var holdItem: String?
-    /// Selected row (0–2) inside the open hold panel.
+    /// Selected row inside the open hold panel (4 rows since Select
+    /// Multiple joined Share / Delete / Cancel).
     @State private var holdSelection = 0
+    /// Multi-select mode (Select Multiple in the hold panel): checkmark
+    /// rows, center toggles, hold center trashes everything picked.
+    @State private var multi = MultiSelectMode()
+    /// Whether the multi-select trash/cancel panel is open.
+    @State private var multiPanelOpen = false
     /// When non-nil, the share sheet presents this text (note name + body).
     @State private var shareText: String?
 
@@ -159,7 +250,14 @@ struct NotesListScreen: View {
                         }
                         holdItem = nil
                     }
-                MenuRow(item: MenuItem(id: "h.cancel", title: "Cancel", showsChevron: false), selected: holdSelection == 2)
+                MenuRow(item: MenuItem(id: "h.multi", title: "Select Multiple", showsChevron: false), selected: holdSelection == 2)
+                    .frame(height: 30.5)
+                    .onTapGesture {
+                        holdItem = nil
+                        multi.begin()
+                        selection = 0
+                    }
+                MenuRow(item: MenuItem(id: "h.cancel", title: "Cancel", showsChevron: false), selected: holdSelection == 3)
                     .frame(height: 30.5)
                     .onTapGesture {
                         holdItem = nil
@@ -550,6 +648,10 @@ struct NoteTrashScreen: View {
     @State private var holdItem: String?
     /// Panel row: 0 = Delete Forever, 1 = Cancel.
     @State private var holdSelection = 0
+    /// Whether the empty-trash confirmation panel is open (Delete All row).
+    @State private var deleteAllConfirm = false
+    /// Row inside the empty-trash panel: 0 = Delete All, 1 = Cancel.
+    @State private var deleteAllSelection = 0
 
     /// The trashed-notes list, with the Delete Forever panel layered
     /// over it while active.
@@ -565,17 +667,32 @@ struct NoteTrashScreen: View {
                 ModalHost { panel }
                     .zIndex(2)
             }
+            if deleteAllConfirm {
+                ModalHost {
+                    DeleteAllConfirmPanel(
+                        message: "All \(model.notes.trash.count) notes will be deleted forever.",
+                        selection: deleteAllSelection,
+                        onClose: { deleteAllConfirm = false }
+                    )
+                }
+                .zIndex(3)
+            }
         }
         .onWheel { handle($0) }
         .onAppear { model.notes.loadTrash() }
     }
 
-    /// Rows for trashed notes — same shape as the notes list, but with
-    /// no action rows; center restores directly.
+    /// Rows for trashed notes — a Delete All action row on top (hidden
+    /// when empty), then one row per note; center restores directly.
     private var trashItems: [MenuItem] {
-        model.notes.trash.map { note in
+        var rows: [MenuItem] = []
+        if !model.notes.trash.isEmpty {
+            rows.append(MenuItem(id: "__deleteAll__", title: "Delete All", symbol: "trash.fill", showsChevron: false, isActionRow: true))
+        }
+        rows += model.notes.trash.map { note in
             MenuItem(id: note.id, title: note.name, subtitle: note.preview.isEmpty ? nil : note.preview, detail: TimeFormat.friendly(note.date), showsChevron: false)
         }
+        return rows
     }
 
     /// Delete Forever / Cancel panel for the held note.
@@ -606,6 +723,23 @@ struct NoteTrashScreen: View {
     /// trap. While the panel is open, any tick simply toggles between
     /// its two rows.
     private func handle(_ event: ControlEvent) {
+        if deleteAllConfirm {
+            switch event {
+            case .tick(let d):
+                moveListSelection(&deleteAllSelection, count: 2, delta: d, settings: settings)
+            case .select:
+                if deleteAllSelection == 1 {
+                    model.notes.emptyTrash()
+                    selection = 0
+                }
+                deleteAllConfirm = false
+            case .menu, .menuHold:
+                deleteAllConfirm = false
+            default:
+                break
+            }
+            return
+        }
         if holdItem != nil {
             switch event {
             case .tick(let d):
@@ -633,7 +767,12 @@ struct NoteTrashScreen: View {
             // and this screen stays up after the last item is restored.)
             guard !trashItems.isEmpty else { break }
             let item = trashItems[min(selection, trashItems.count - 1)]
-            model.notes.restore(item.id)
+            if item.id == "__deleteAll__" {
+                deleteAllSelection = 0
+                deleteAllConfirm = true
+            } else {
+                model.notes.restore(item.id)
+            }
             WheelHaptics.shared.ensureRunning()
             WheelHaptics.shared.buttonPress(strength: 0.7)
             if selection >= trashItems.count { selection = max(0, trashItems.count - 1) }

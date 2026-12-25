@@ -5,6 +5,21 @@ import Combine
 /// app via UIFileSharingEnabled). All I/O is atomic; saves are debounced.
 @Observable
 final class NotesStore {
+    /// Documents root the Notes and .trash folders hang off. nil (the
+    /// app) = the real Documents; tests inject a temp dir so they never
+    /// touch the runner's own files (especially via `emptyTrash()`).
+    private let rootOverride: URL?
+
+    /// - Parameter rootOverride: Documents root to use instead of the
+    ///   real one; nil (the default, used by the app) means Documents.
+    init(rootOverride: URL? = nil) {
+        self.rootOverride = rootOverride
+    }
+
+    /// The Documents folder the store roots at.
+    private var docsURL: URL {
+        rootOverride ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    }
     /// One note as the list shows it: filename (no extension), last
     /// modification date, and a short body preview for the row subtitle.
     /// A plain value type — cheap to copy and compare.
@@ -36,8 +51,7 @@ final class NotesStore {
     ///
     /// Concept: FileManager → docs/concepts/filemanager-and-sandbox.md
     var notesURL: URL {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let dir = docs.appendingPathComponent("Notes", isDirectory: true)
+        let dir = docsURL.appendingPathComponent("Notes", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
@@ -130,8 +144,7 @@ final class NotesStore {
     /// trashed notes are invisible everywhere except the in-app Trash
     /// screen.
     var trashURL: URL {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let dir = docs.appendingPathComponent("Notes", isDirectory: true)
+        let dir = docsURL.appendingPathComponent("Notes", isDirectory: true)
             .appendingPathComponent(".trash", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
@@ -194,6 +207,18 @@ final class NotesStore {
     func deleteForever(_ name: String) {
         let url = trashURL.appendingPathComponent(name).appendingPathExtension("txt")
         try? FileManager.default.removeItem(at: url)
+        loadTrash()
+    }
+
+    /// Deletes EVERY trashed note for good — the Delete All row in the
+    /// Trash screen. Removes the whole .trash contents (any stray files
+    /// go too) and reloads the list.
+    func emptyTrash() {
+        if let files = try? FileManager.default.contentsOfDirectory(at: trashURL, includingPropertiesForKeys: nil) {
+            for url in files {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
         loadTrash()
     }
 

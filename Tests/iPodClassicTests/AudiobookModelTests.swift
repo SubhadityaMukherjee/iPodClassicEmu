@@ -39,28 +39,32 @@ final class AudiobookModelTests: XCTestCase {
 
         func ensureStarted() throws {}
 
-        func start(_ buffer: AVAudioPCMBuffer) -> Bool {
-            played.append(Int(buffer.frameLength))
-            playing = true
-            return true
-        }
-
         var isPlaying: Bool { playing }
+        /// Non-zero so the loop's "audio actually rendered" guard passes.
         /// Non-zero so the loop's "audio actually rendered" guard passes.
         var fakePlaybackSeconds: Double = 30
         var playbackSeconds: Double { fakePlaybackSeconds }
+        /// How many upcoming `start`s behave like a DEAD backend: start
+        /// reports success but the page never renders and `resume` can't
+        /// revive it. Each such start consumes one, so a test can make
+        /// the backend heal after N failed attempts.
+        var deadStarts = 0
+        private var dead = false
         var seekRequested: Bool {
             get { interrupted }
             set { interrupted = newValue }
         }
 
-        /// Marks the current page finished (natural end).
-        func finishPage() {
-            playing = false
+        func start(_ buffer: AVAudioPCMBuffer) -> Bool {
+            played.append(Int(buffer.frameLength))
+            dead = deadStarts > 0
+            if dead { deadStarts -= 1 }
+            playing = !dead
+            return true
         }
 
-        /// Marks the page dead (never rendered).
-        func killPage() {
+        /// Marks the current page finished (natural end).
+        func finishPage() {
             playing = false
         }
 
@@ -69,8 +73,10 @@ final class AudiobookModelTests: XCTestCase {
             playing = false
         }
 
+        /// A dead page stays dead — that is what makes the loop's
+        /// in-place recovery fail and fall through to a restart.
         func resume() {
-            playing = true
+            if !dead { playing = true }
         }
 
         func stopPlayback() {
@@ -209,19 +215,55 @@ final class AudiobookModelTests: XCTestCase {
         model.stop()
     }
 
-    func testNoRenderedAudioFailsInsteadOfSkipping() async throws {
-        var engine = MockEngine()
-        engine.fakePlaybackSeconds = 0 // backend plays nothing
-        let box = FakeProvider(chapters: [[seg(0, "A sentence."), seg(1, "B sentence.")]])
+    /// A model with millisecond timing, so the recovery paths (in-place
+    /// resumes, the interruption grace, back-to-back auto-restarts) finish
+    /// in well under a second instead of minutes.
+    private func makeFastModel(_ engine: MockEngine, _ box: FakeProvider) -> AudiobookModel {
         let model = AudiobookModel(engine: engine, synthesis: MockSynth())
+        model.pollInterval = 1_000_000
+        model.restartDelay = { _ in 1_000_000 }
         model.start(provider: box.provider())
+        return model
+    }
+
+    /// A dead backend (start succeeds, nothing ever renders) must NOT
+    /// race through the book. It retries — in place, then three
+    /// auto-restarts — and only then gives up with the failure, still on
+    /// the page it died on.
+    func testNoRenderedAudioRetriesThenFailsWithoutSkipping() async throws {
+        let engine = MockEngine()
+        engine.fakePlaybackSeconds = 0 // backend plays nothing
+        engine.deadStarts = .max        // …and never heals
+        let box = FakeProvider(chapters: [[seg(0, "A sentence."), seg(1, "B sentence.")]])
+        let model = makeFastModel(engine, box)
         try await waitUntil({ engine.played.count == 1 }, "first play")
-        engine.killPage() // "ends" without ever rendering
-        try await waitUntil({ model.state == .failed("Audio playback failed") }, "guard trips")
-        // It must not have raced ahead to the next page.
-        XCTAssertEqual(engine.played.count, 1)
+        try await waitUntil({ model.state == .failed("Audio playback failed") }, "restart budget exhausts")
+        // Four starts, all of them the page it died on (page 0) — the
+        // three auto-restarts re-play it; page 1 was never reached.
+        XCTAssertEqual(engine.played.count, 4)
+        XCTAssertEqual(box.shownPage, 0)
         model.stop()
-        _ = engine // silence unused-mutable warning
+    }
+
+    /// The reason auto-restart exists: a backend that renders nothing
+    /// once and then works again must recover on its own, resume the
+    /// page it died on, and carry on — with no failure surfaced.
+    func testNoRenderedAudioRecoversWhenBackendHeals() async throws {
+        let engine = MockEngine()
+        engine.fakePlaybackSeconds = 0
+        engine.deadStarts = 1          // first start is dead, the next is fine
+        let box = FakeProvider(chapters: [[seg(0, "A sentence."), seg(1, "B sentence.")]])
+        let model = makeFastModel(engine, box)
+        try await waitUntil({ engine.played.count == 1 }, "first play")
+        // The backend heals: from here pages render normally.
+        engine.fakePlaybackSeconds = 30
+        try await waitUntil({ engine.played.count == 2 }, "restart re-played the dead page")
+        XCTAssertEqual(box.shownPage, 0, "the restart resumes the page it died on, not the book's start")
+        engine.finishPage()
+        try await waitUntil({ engine.played.count == 3 }, "carried on to the next page")
+        XCTAssertEqual(box.shownPage, 1)
+        if case .failed = model.state { XCTFail("a healed backend must not surface a failure") }
+        model.stop()
     }
 
     func testStopExitsToIdle() async throws {        let engine = MockEngine()

@@ -89,14 +89,17 @@ final class RecordingsE2ETests: XCTestCase {
         XCTAssertFalse(list.staticTexts["QA Recording One"].exists,
                        "deleted memo must leave the list")
 
-        // 2. Trash (no seed needed — the trash lives on disk). Rows sort
-        //    by creation: the seeded-trashed "Two" (created last) sits
-        //    above the freshly trashed "One". The top row is selected,
-        //    so a center tap restores "Two".
+        // 2. Trash (no seed needed — the trash lives on disk). A Delete
+        //    All action row sits on top now, so tick down once onto the
+        //    first memo. Rows sort by creation: the seeded-trashed "Two"
+        //    (created last) sits above the freshly trashed "One" — the
+        //    selected row is "Two".
         let trash = launch(start: "recordingsTrash")
         XCTAssertTrue(trash.staticTexts["QA Recording Two"].waitForExistence(timeout: 5),
                       "trashed memos missing from Recently Deleted")
         XCTAssertTrue(trash.staticTexts["QA Recording One"].exists)
+        XCTAssertTrue(trash.staticTexts["Delete All"].exists, "Delete All row missing")
+        tick(wheel(trash))
         centerTap(wheel(trash))
         XCTAssertFalse(trash.staticTexts["QA Recording Two"].exists,
                        "restore removes the row from the trash")
@@ -107,12 +110,87 @@ final class RecordingsE2ETests: XCTestCase {
                       "restored memo missing from the recordings list")
     }
 
+    /// Select Multiple on the recordings list: hold a memo → Select
+    /// Multiple → center picks it → hold center → "Trash 1 Item". The
+    /// picked memo lands in Recently Deleted, recoverable like a single
+    /// delete.
+    @MainActor
+    func testSelectMultipleTrashesPickedMemos() {
+        let list = launch(start: "recordings", extra: ["REC_SEED": "1"])
+        XCTAssertTrue(list.staticTexts["QA Recording One"].waitForExistence(timeout: 5),
+                      "seeded memo missing from the recordings list")
+
+        // The newest memo is the top row, so the wheel starts on it.
+        centerHold(wheel(list))
+        XCTAssertTrue(list.staticTexts["Select Multiple"].waitForExistence(timeout: 3),
+                      "hold menu did not show Select Multiple")
+        list.staticTexts["Select Multiple"].firstMatch.tap()
+
+        // Select mode starts on the memo: center picks it.
+        centerTap(wheel(list))
+        centerHold(wheel(list))
+        XCTAssertTrue(list.staticTexts["Trash 1 Item"].waitForExistence(timeout: 3),
+                      "multi-select panel did not show the picked count")
+        // The confirm row is preselected, but drive it by TOUCH here to
+        // cover the tap path (the books test covers the wheel path). The
+        // panel scales in, so wait for the row to settle before tapping
+        // — tapping mid-transition misses.
+        sleep(1)
+        list.staticTexts["Trash 1 Item"].firstMatch.tap()
+        // Other (non-QA) memos may exist on this simulator, so assert
+        // the memo left rather than the list being empty.
+        XCTAssertTrue(list.staticTexts["QA Recording One"].waitForNonExistence(timeout: 5),
+                      "trashed memo must leave the list")
+
+        // Recoverable: it sits in Recently Deleted next to the seed.
+        let trash = launch(start: "recordingsTrash")
+        XCTAssertTrue(trash.staticTexts["QA Recording One"].waitForExistence(timeout: 5),
+                      "multi-trashed memo missing from Recently Deleted")
+        XCTAssertTrue(trash.staticTexts["QA Recording Two"].exists)
+    }
+
+    /// Delete All on Recently Deleted: the top action row opens a
+    /// confirm panel with Cancel preselected (a stray press destroys
+    /// nothing); confirming wipes the trash for good.
+    @MainActor
+    func testDeleteAllEmptiesTheTrashAfterConfirm() {
+        let trash = launch(start: "recordingsTrash", extra: ["REC_SEED": "1"])
+        XCTAssertTrue(trash.staticTexts["QA Recording Two"].waitForExistence(timeout: 5),
+                      "seeded trashed memo missing")
+        XCTAssertTrue(trash.staticTexts["Delete All"].exists, "Delete All row missing from a non-empty trash")
+
+        // The Delete All row is the top row: center opens the confirm.
+        let warning = trash.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "deleted forever")).firstMatch
+        centerTap(wheel(trash))
+        XCTAssertTrue(warning.waitForExistence(timeout: 3), "Delete All confirm panel did not open")
+
+        // Cancel is preselected: center here must leave the memo alone.
+        centerTap(wheel(trash))
+        XCTAssertTrue(warning.waitForNonExistence(timeout: 3), "confirm panel did not close on Cancel")
+        XCTAssertTrue(trash.staticTexts["QA Recording Two"].exists, "Cancel must not delete anything")
+
+        // Reopen, tick onto Delete All, confirm.
+        centerTap(wheel(trash))
+        XCTAssertTrue(warning.waitForExistence(timeout: 3), "confirm panel did not reopen")
+        tick(wheel(trash))
+        centerTap(wheel(trash))
+        XCTAssertTrue(trash.staticTexts["Trash Empty"].waitForExistence(timeout: 5),
+                      "the trash did not empty")
+        let again = launch(start: "recordingsTrash")
+        XCTAssertTrue(again.staticTexts["Trash Empty"].waitForExistence(timeout: 5),
+                      "a fresh launch must not bring the memos back")
+    }
+
     @MainActor
     func testDeleteForeverEmptiesTheTrash() {
         // Trash seeded directly: only "QA Recording Two" starts trashed.
         let trash = launch(start: "recordingsTrash", extra: ["REC_SEED": "1"])
         XCTAssertTrue(trash.staticTexts["QA Recording Two"].waitForExistence(timeout: 5),
                       "seeded trashed memo missing")
+        // The Delete All action row occupies the top slot — tick down
+        // onto the memo before holding center.
+        tick(wheel(trash))
         // Hold center → Delete Forever panel → tap Delete Forever.
         centerHold(wheel(trash))
         XCTAssertTrue(trash.staticTexts["Delete Forever"].waitForExistence(timeout: 3),

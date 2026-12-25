@@ -95,4 +95,87 @@ final class NotesEditorTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Trash Empty"].exists, "App crashed or left the trash screen on empty center press")
         XCTAssertEqual(app.state, .runningForeground)
     }
+
+    // MARK: Wheel helpers
+
+    /// One outward drag on the wheel's right side = one positive tick.
+    @MainActor
+    private func tick(_ wheel: XCUIElement) {
+        let origin = wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        origin.withOffset(CGVector(dx: 64, dy: 64))
+            .press(forDuration: 0.02, thenDragTo: origin.withOffset(CGVector(dx: 45, dy: 78)))
+    }
+
+    /// Selects the click wheel and asserts it exists.
+    @MainActor
+    private func wheel(_ app: XCUIApplication) -> XCUIElement {
+        let wheel = app.otherElements["clickwheel"]
+        XCTAssertTrue(wheel.waitForExistence(timeout: 5), "clickwheel element not found")
+        return wheel
+    }
+
+    /// Relaunches with the given route (terminating first so the launch
+    /// environment always lands).
+    @MainActor
+    private func launch(_ route: String, extra: [String: String] = [:]) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.terminate()
+        app.launchEnvironment["RESET_DEFAULTS"] = "1"
+        app.launchEnvironment["START_ROUTE"] = route
+        for (k, v) in extra { app.launchEnvironment[k] = v }
+        app.launch()
+        return app
+    }
+
+    /// Select Multiple on the notes list and Delete All on its Trash.
+    /// The fixture is made here: opening the QA note and leaving with
+    /// MENU writes "QA Note" to disk, newest in the list.
+    @MainActor
+    func testSelectMultipleTrashesPickedNotesThenDeleteAll() throws {
+        // 1. Fixture: create the QA note.
+        let editor = launch("noteEditor", extra: ["NOTES_QA": "1"])
+        let center = wheel(editor).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        XCTAssertTrue(editor.textViews.firstMatch.waitForExistence(timeout: 5), "note editor did not open")
+        // MENU pops the editor, which writes the note to disk. (The
+        // popped route can linger in the accessibility tree, so the
+        // proof the fixture landed is the next launch's list.)
+        center.withOffset(CGVector(dx: 0, dy: -96)).tap()
+        sleep(1)
+
+        // 2. Select Multiple: hold the note row (below "New Note").
+        let list = launch("notes")
+        XCTAssertTrue(list.staticTexts["QA Note"].waitForExistence(timeout: 5), "QA note missing from the list")
+        tick(wheel(list))
+        center.press(forDuration: 1.0)
+        XCTAssertTrue(list.staticTexts["Select Multiple"].waitForExistence(timeout: 3),
+                      "Note Options panel did not show Select Multiple")
+        list.staticTexts["Select Multiple"].firstMatch.tap()
+
+        // Select mode starts on the newest note (the QA note): center
+        // picks it, hold center opens the panel, confirm by wheel.
+        center.tap()
+        center.press(forDuration: 1.0)
+        XCTAssertTrue(list.staticTexts["Trash 1 Item"].waitForExistence(timeout: 3),
+                      "multi-select panel did not show the picked count")
+        center.tap()
+        XCTAssertTrue(list.staticTexts["QA Note"].waitForNonExistence(timeout: 5),
+                      "trashed note must leave the list")
+
+        // 3. It is recoverable, and the Trash offers Delete All on top.
+        let trash = launch("noteTrash")
+        XCTAssertTrue(trash.staticTexts["QA Note"].waitForExistence(timeout: 5),
+                       "multi-trashed note missing from the Trash")
+        XCTAssertTrue(trash.staticTexts["Delete All"].exists, "Delete All row missing from a non-empty trash")
+        let wheelTrash = wheel(trash)
+        let centerTrash = wheelTrash.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        centerTrash.tap()
+        let warning = trash.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "deleted forever")).firstMatch
+        XCTAssertTrue(warning.waitForExistence(timeout: 3), "Delete All confirm panel did not open")
+        // Cancel is preselected: tick onto Delete All, confirm.
+        tick(wheelTrash)
+        centerTrash.tap()
+        XCTAssertTrue(trash.staticTexts["Trash Empty"].waitForExistence(timeout: 5),
+                      "the trash did not empty")
+    }
 }

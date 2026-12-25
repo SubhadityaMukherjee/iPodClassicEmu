@@ -149,6 +149,11 @@ struct RecordingsListScreen: View {
     @State private var pendingTranscribe: RecordingFile?
     /// Whether the speech-model download panel is showing.
     @State private var downloadOpen = false
+    /// Multi-select mode (Select Multiple in the hold panel): checkmark
+    /// rows, center toggles, hold center trashes everything picked.
+    @State private var multi = MultiSelectMode()
+    /// Whether the multi-select trash/cancel panel is open.
+    @State private var multiPanelOpen = false
 
     /// Shortcut to the shared transcription manager.
     private var transcription: TranscriptionManager { TranscriptionManager.shared }
@@ -171,7 +176,7 @@ struct RecordingsListScreen: View {
         ZStack {
             MenuList(
                 items: model.recorder.recordings.map { file in
-                    MenuItem(id: file.id, title: file.name, detail: detail(for: file))
+                    multi.decorate(MenuItem(id: file.id, title: file.name, detail: detail(for: file)))
                 },
                 selection: selection, emptyText: "No Recordings"
             )
@@ -186,6 +191,15 @@ struct RecordingsListScreen: View {
             if downloadOpen {
                 ModalHost { downloadPanel }
                     .zIndex(4)
+            }
+            if multiPanelOpen {
+                ModalHost {
+                    MultiSelectPanel(count: multi.count, confirmTitle: "Trash",
+                                     selection: multi.panelSelection,
+                                     onConfirm: trashPicked,
+                                     onCancel: { multiPanelOpen = false })
+                }
+                .zIndex(5)
             }
         }
         .onWheel { handle($0) }
@@ -242,6 +256,19 @@ struct RecordingsListScreen: View {
         deleteCandidate = nil
     }
 
+    /// Trashes every picked memo in one go, then leaves select mode.
+    /// Same recoverable move as the single-memo delete (sidecar entries
+    /// survive, restore brings them back), just batched.
+    private func trashPicked() {
+        let picked = model.recorder.recordings.filter { multi.picked.contains($0.id) }
+        for file in picked {
+            model.recorder.trash(file)
+        }
+        multiPanelOpen = false
+        multi.end()
+        selection = 0
+    }
+
     /// Input router for the list and its panels. Open panels take
     /// precedence (download → hold → delete → the list itself); within a
     /// panel, ticks move its selection, center confirms, MENU dismisses.
@@ -264,6 +291,47 @@ struct RecordingsListScreen: View {
             case .menu, .menuHold:
                 downloadOpen = false
                 pendingTranscribe = nil
+            default:
+                break
+            }
+            return
+        }
+        if multiPanelOpen {
+            switch event {
+            case .tick(let d):
+                multi.panelSelection = multi.panelSelection == 0 ? 1 : 0
+                WheelFeedback.tick(dir: d)
+            case .select:
+                if multi.panelSelection == 0, multi.count > 0 {
+                    trashPicked()
+                } else {
+                    multiPanelOpen = false
+                }
+            case .menu, .menuHold:
+                multiPanelOpen = false
+            default:
+                break
+            }
+            return
+        }
+        if multi.isActive {
+            switch event {
+            case .tick(let d):
+                moveListSelection(&selection, count: model.recorder.recordings.count, delta: d, settings: settings)
+            case .select:
+                if model.recorder.recordings.indices.contains(selection) {
+                    _ = multi.toggle(model.recorder.recordings[selection].id)
+                }
+            case .centerHold:
+                guard !model.recorder.recordings.isEmpty else { break }
+                WheelHaptics.shared.ensureRunning()
+                WheelHaptics.shared.buttonPress(strength: 0.85)
+                multi.panelSelection = 0
+                multiPanelOpen = true
+            case .menu, .menuHold:
+                // MENU backs out of select mode entirely (not the screen).
+                multi.end()
+                selection = 0
             default:
                 break
             }
@@ -353,6 +421,7 @@ struct RecordingsListScreen: View {
         }
         rows.append("Share")
         rows.append("Delete")
+        rows.append("Select Multiple")
         rows.append("Cancel")
         return rows
     }
@@ -382,6 +451,10 @@ struct RecordingsListScreen: View {
             deleteCandidate = file
             deleteSelection = 1
             holdItem = nil
+        case "Select Multiple":
+            holdItem = nil
+            multi.begin()
+            selection = 0
         default:
             holdItem = nil
         }
@@ -800,6 +873,10 @@ struct RecordingsTrashScreen: View {
     @State private var holdItem: RecordingFile?
     /// Panel row: 0 = Delete Forever, 1 = Cancel.
     @State private var holdSelection = 0
+    /// Whether the empty-trash confirmation panel is open (Delete All row).
+    @State private var deleteAllConfirm = false
+    /// Row inside the empty-trash panel: 0 = Cancel, 1 = Delete All.
+    @State private var deleteAllSelection = 0
 
     /// Shortcut to the shared transcription manager (transcript markers).
     private var transcription: TranscriptionManager { TranscriptionManager.shared }
@@ -816,6 +893,16 @@ struct RecordingsTrashScreen: View {
             if holdItem != nil {
                 ModalHost { panel }
                     .zIndex(2)
+            }
+            if deleteAllConfirm {
+                ModalHost {
+                    DeleteAllConfirmPanel(
+                        message: "All \(model.recorder.trash.count) recordings will be deleted forever.",
+                        selection: deleteAllSelection,
+                        onClose: { deleteAllConfirm = false }
+                    )
+                }
+                .zIndex(3)
             }
         }
         .onWheel { handle($0) }
@@ -837,11 +924,17 @@ struct RecordingsTrashScreen: View {
         }
     }
 
-    /// Rows for trashed memos — no action rows; center restores directly.
+    /// Rows for trashed memos — a Delete All action row on top (hidden
+    /// when empty), then one row per memo; center restores directly.
     private var trashItems: [MenuItem] {
-        model.recorder.trash.map { file in
+        var rows: [MenuItem] = []
+        if !model.recorder.trash.isEmpty {
+            rows.append(MenuItem(id: "__deleteAll__", title: "Delete All", symbol: "trash.fill", showsChevron: false, isActionRow: true))
+        }
+        rows += model.recorder.trash.map { file in
             MenuItem(id: file.id, title: file.name, detail: detail(for: file), showsChevron: false)
         }
+        return rows
     }
 
     /// Delete Forever / Cancel panel for the held memo.
@@ -871,6 +964,23 @@ struct RecordingsTrashScreen: View {
     /// restored, and subscripting an empty array would trap. While the
     /// panel is open, any tick simply toggles between its two rows.
     private func handle(_ event: ControlEvent) {
+        if deleteAllConfirm {
+            switch event {
+            case .tick(let d):
+                moveListSelection(&deleteAllSelection, count: 2, delta: d, settings: settings)
+            case .select:
+                if deleteAllSelection == 1 {
+                    model.recorder.emptyTrash()
+                    selection = 0
+                }
+                deleteAllConfirm = false
+            case .menu, .menuHold:
+                deleteAllConfirm = false
+            default:
+                break
+            }
+            return
+        }
         if holdItem != nil {
             switch event {
             case .tick(let d):
@@ -891,17 +1001,24 @@ struct RecordingsTrashScreen: View {
         }
         switch event {
         case .tick(let d):
-            moveListSelection(&selection, count: model.recorder.trash.count, delta: d, settings: settings)
+            moveListSelection(&selection, count: trashItems.count, delta: d, settings: settings)
         case .select:
-            if model.recorder.trash.indices.contains(selection) {
-                model.recorder.restore(model.recorder.trash[selection])
-                if selection >= model.recorder.trash.count { selection = max(0, model.recorder.trash.count - 1) }
+            guard !trashItems.isEmpty else { break }
+            let item = trashItems[min(selection, trashItems.count - 1)]
+            if item.id == "__deleteAll__" {
+                deleteAllSelection = 0
+                deleteAllConfirm = true
+            } else if let file = model.recorder.trash.first(where: { $0.id == item.id }) {
+                model.recorder.restore(file)
+                if selection >= trashItems.count { selection = max(0, trashItems.count - 1) }
             }
         case .centerHold:
-            if model.recorder.trash.indices.contains(selection) {
+            guard !trashItems.isEmpty else { break }
+            let item = trashItems[min(selection, trashItems.count - 1)]
+            if item.id != "__deleteAll__", let file = model.recorder.trash.first(where: { $0.id == item.id }) {
                 WheelHaptics.shared.ensureRunning()
                 WheelHaptics.shared.buttonPress(strength: 0.85)
-                holdItem = model.recorder.trash[selection]
+                holdItem = file
                 holdSelection = 0
             }
         case .menu:

@@ -57,6 +57,20 @@ struct ReaderScreen: View {
     @State private var deleteCandidate: ReaderStore.Book?
     @State private var deleteSelection = 0
     @State private var toast = ""
+    /// Whether the Book Options hold panel is open (Select Multiple /
+    /// Delete / Cancel) for the highlighted book.
+    @State private var holdOpen = false
+    /// Highlighted row inside the Book Options panel.
+    @State private var holdSelection = 0
+    /// Multi-select mode (Select Multiple in the hold panel): checkmark
+    /// rows, center toggles, hold center deletes everything picked.
+    /// Books have no trash — multi-delete is permanent, like the
+    /// single-book delete, and gets the same confirm panel.
+    @State private var multi = MultiSelectMode()
+    /// Whether the multi-select delete/cancel panel is open.
+    @State private var multiPanelOpen = false
+    /// Whether the permanent multi-delete confirmation panel is open.
+    @State private var multiDeleteConfirm = false
 
     /// The shared reader store (from the app model).
     private var store: ReaderStore { model.reader }
@@ -65,7 +79,13 @@ struct ReaderScreen: View {
     private var books: [ReaderStore.Book] { store.books.filter { $0.sourceURL == nil } }
 
     /// Menu rows: the import action on top, then one row per book.
+    /// Select mode shows ONLY books with checkmark decoration.
     private var items: [MenuItem] {
+        if multi.isActive {
+            return books.map { book in
+                multi.decorate(MenuItem(id: book.id, title: book.title, detail: book.kind == .pdf ? "PDF" : "EPUB"))
+            }
+        }
         var rows = [MenuItem(id: "hdr.add", title: "Add from Files", symbol: "plus.circle.fill", showsChevron: false, isActionRow: true)]
         rows += books.map { book in
             MenuItem(id: book.id, title: book.title, detail: book.kind == .pdf ? "PDF" : "EPUB")
@@ -73,7 +93,7 @@ struct ReaderScreen: View {
         return rows
     }
 
-    /// Book list plus the delete-confirmation panel and toast overlays.
+    /// Book list plus the panels and toast overlays.
     var body: some View {
         ZStack {
             MenuList(items: items, selection: selection, emptyText: "No Books")
@@ -85,12 +105,106 @@ struct ReaderScreen: View {
                 ToastCapsule(text: toast)
                     .zIndex(3)
             }
+            if holdOpen {
+                ModalHost { holdPanel }
+                    .zIndex(4)
+            }
+            if multiPanelOpen {
+                ModalHost {
+                    MultiSelectPanel(count: multi.count, confirmTitle: "Delete",
+                                     selection: multi.panelSelection,
+                                     onConfirm: {
+                                         multiPanelOpen = false
+                                         deleteSelection = 0
+                                         multiDeleteConfirm = true
+                                     },
+                                     onCancel: { multiPanelOpen = false })
+                }
+                .zIndex(5)
+            }
+            if multiDeleteConfirm {
+                ModalHost { multiDeletePanel }
+                    .zIndex(6)
+            }
         }
         .onWheel { handle($0) }
         .sheet(isPresented: $showingPicker) {
             DocumentPicker { url in
                 importBook(url)
             }
+        }
+    }
+
+    /// Book Options hold panel: Select Multiple / Delete / Cancel.
+    /// Delete hands off to the existing single-book confirm panel.
+    private var holdPanel: some View {
+        ModalPanel(title: "Book Options", onClose: { holdOpen = false }) {
+            VStack(spacing: 0) {
+                MenuRow(item: MenuItem(id: "b.multi", title: "Select Multiple", showsChevron: false), selected: holdSelection == 0)
+                    .frame(height: 30.5)
+                    .onTapGesture {
+                        holdOpen = false
+                        multi.begin()
+                        selection = 0
+                    }
+                MenuRow(item: MenuItem(id: "b.delete", title: "Delete", showsChevron: false), selected: holdSelection == 1)
+                    .frame(height: 30.5)
+                    .onTapGesture { holdAction() }
+                MenuRow(item: MenuItem(id: "b.cancel", title: "Cancel", showsChevron: false), selected: holdSelection == 2)
+                    .frame(height: 30.5)
+                    .onTapGesture { holdOpen = false }
+            }
+            .padding(.top, 2)
+        }
+    }
+
+    /// Confirmation for the PERMANENT multi-delete — books have no
+    /// trash, so this is the same shape as the single-book confirm.
+    private var multiDeletePanel: some View {
+        ModalPanel(title: "Delete Books", onClose: { multiDeleteConfirm = false }) {
+            VStack(spacing: 8) {
+                Text("\(multi.count) book\(multi.count == 1 ? "" : "s") will be removed.")
+                    .font(Theme.font(13, .medium))
+                    .foregroundStyle(Theme.inkDim)
+                MenuList(
+                    items: [MenuItem(id: "cancel", title: "Cancel"),
+                            MenuItem(id: "delete", title: "Delete")],
+                    selection: deleteSelection, compact: true
+                )
+            }
+        }
+    }
+
+    /// Removes every picked book permanently, then leaves select mode.
+    private func deletePicked() {
+        for id in multi.picked {
+            if let book = store.book(id: id) {
+                store.remove(book)
+            }
+        }
+        let n = multi.count
+        multiDeleteConfirm = false
+        multiPanelOpen = false
+        multi.end()
+        selection = 0
+        showToast("Deleted \(n)")
+    }
+
+    /// Runs the highlighted Book Options row for the held book row.
+    private func holdAction() {
+        switch holdSelection {
+        case 0:
+            holdOpen = false
+            multi.begin()
+            selection = 0
+        case 1:
+            holdOpen = false
+            if selection > 0, books.indices.contains(selection - 1) {
+                deleteCandidate = books[selection - 1]
+                deleteSelection = 0
+            }
+        default:
+            holdOpen = false
         }
     }
 
@@ -131,9 +245,83 @@ struct ReaderScreen: View {
 
     // MARK: Input
 
-    /// Wheel routing; while the delete panel is up, input drives the
-    /// panel instead of the list.
+    /// Wheel routing; open panels take precedence (multi-delete confirm →
+    /// single-delete confirm → multi-select panel → select mode → Book
+    /// Options panel), then the list itself.
     private func handle(_ event: ControlEvent) {
+        if multiDeleteConfirm {
+            switch event {
+            case .tick(let d):
+                moveListSelection(&deleteSelection, count: 2, delta: d, settings: settings)
+            case .select:
+                if deleteSelection == 1 {
+                    deletePicked()
+                } else {
+                    multiDeleteConfirm = false
+                }
+            case .menu, .menuHold:
+                multiDeleteConfirm = false
+            default:
+                break
+            }
+            return
+        }
+        if multiPanelOpen {
+            switch event {
+            case .tick(let d):
+                multi.panelSelection = multi.panelSelection == 0 ? 1 : 0
+                WheelFeedback.tick(dir: d)
+            case .select:
+                if multi.panelSelection == 0, multi.count > 0 {
+                    deleteSelection = 0
+                    multiDeleteConfirm = true
+                } else {
+                    multiPanelOpen = false
+                }
+            case .menu, .menuHold:
+                multiPanelOpen = false
+            default:
+                break
+            }
+            return
+        }
+        if multi.isActive {
+            switch event {
+            case .tick(let d):
+                moveListSelection(&selection, count: items.count, delta: d, settings: settings)
+            case .select:
+                if items.indices.contains(selection) {
+                    _ = multi.toggle(items[selection].id)
+                }
+            case .centerHold:
+                guard !items.isEmpty else { break }
+                WheelHaptics.shared.ensureRunning()
+                WheelHaptics.shared.buttonPress(strength: 0.85)
+                multi.panelSelection = 0
+                multiPanelOpen = true
+            case .menu, .menuHold:
+                // MENU backs out of select mode entirely (not the screen).
+                multi.end()
+                selection = 0
+            default:
+                break
+            }
+            return
+        }
+        if holdOpen {
+            switch event {
+            case .tick(let d):
+                holdSelection = min(2, max(0, holdSelection + (d > 0 ? 1 : -1)))
+                WheelFeedback.tick(dir: d)
+            case .select:
+                holdAction()
+            case .menu, .menuHold:
+                holdOpen = false
+            default:
+                break
+            }
+            return
+        }
         switch event {
         case .tick(let d):
             if deleteCandidate != nil {
@@ -160,12 +348,12 @@ struct ReaderScreen: View {
                 }
             }
         case .centerHold:
-            // Hold a book row: delete it (with confirmation).
+            // Hold a book row: options panel (Select Multiple / Delete).
             if selection > 0, books.indices.contains(selection - 1) {
-                deleteCandidate = books[selection - 1]
-                deleteSelection = 0
                 WheelHaptics.shared.ensureRunning()
                 WheelHaptics.shared.buttonPress(strength: 0.85)
+                holdSelection = 0
+                holdOpen = true
             }
         case .menu:
             if deleteCandidate != nil {
