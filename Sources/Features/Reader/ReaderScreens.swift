@@ -587,17 +587,20 @@ struct ArticleListScreen: View {
     }
 }
 
-/// Document picker (Files app) for PDF/EPUB. `asCopy` hands us a plain
+/// Document picker (Files app) for books or reference audio. `asCopy` hands us a plain
 /// copy URL, so no security-scoped bookmark juggling.
 struct DocumentPicker: UIViewControllerRepresentable {
+    /// Content types the picker offers (PDF/EPUB for books, audio for a
+    /// Read Aloud reference voice).
+    var types: [UTType] = [UTType.pdf, UTType.epub]
     /// Called with the picked file's copy URL.
     var onPick: (URL) -> Void
 
-    /// Creates the system picker limited to PDF/EPUB, in copy mode.
+    /// Creates the system picker limited to `types`, in copy mode.
     ///
     /// Concept: swiftui-views-and-state → docs/concepts/swiftui-views-and-state.md
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.pdf, UTType.epub], asCopy: true)
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
         picker.delegate = context.coordinator
         return picker
     }

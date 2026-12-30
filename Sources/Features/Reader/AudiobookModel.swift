@@ -401,6 +401,7 @@ final class AudiobookModel {
     func noteEngine(_ note: String) {
         segmentNote = note
         writeStatus()
+        ReadAloudLog.log("ENGINE \(note)")
     }
 
     /// Playback speed (time-pitch rate); index into `speeds`. Wraps.
@@ -492,6 +493,28 @@ final class AudiobookModel {
         self.engine.rate = Self.speeds[AppSettings.shared.audiobookSpeedIndex]
         engine.onDebug = { [weak self] note in
             self?.noteEngine(note)
+        }
+        // Diagnostics: app lifecycle and audio interruptions land in the
+        // pullable log so a lock-screen failure can be reconstructed
+        // without `sudo log collect`.
+        let center = NotificationCenter.default
+        for (name, label) in [
+            (UIApplication.didEnterBackgroundNotification, "app → background"),
+            (UIApplication.willEnterForegroundNotification, "app → foreground"),
+            (UIApplication.protectedDataWillBecomeUnavailableNotification, "data → locked"),
+            (UIApplication.protectedDataDidBecomeAvailableNotification, "data → unlocked"),
+        ] {
+            center.addObserver(forName: name, object: nil, queue: nil) { _ in
+                ReadAloudLog.log("LIFECYCLE \(label)")
+            }
+        }
+        center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) { note in
+            let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).map(AVAudioSession.InterruptionType.init(rawValue:)) ?? .began
+            ReadAloudLog.log("LIFECYCLE audio interruption \(type == .began ? "began" : "ended")")
+        }
+        center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil) { note in
+            let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt) ?? 0
+            ReadAloudLog.log("LIFECYCLE audio route change reason=\(reason)")
         }
     }
 
@@ -596,6 +619,7 @@ final class AudiobookModel {
         segmentNote = "recovering — \(reason)"
         writeStatus()
         let delay = restartDelay(restartsUsed)
+        ReadAloudLog.log("RESTART #\(attempt) in \(delay / 1_000_000_000)s after: \(reason)")
         loop = Task { [weak self] in
             try? await Task.sleep(nanoseconds: delay)
             guard let self, !Task.isCancelled else { return }
@@ -729,7 +753,12 @@ final class AudiobookModel {
                     var seeked = false
                     var rendered = 0.0
                     var recoveries = 0
+                    var ticks = 0
                     while !Task.isCancelled {
+                        ticks += 1
+                        if ticks % 20 == 1 {  // every ~10 s: the playback timeline
+                            ReadAloudLog.log("POLL page=\(segment.page) rendered=\(Int(rendered))s of \(Int(seconds))s isPlaying=\(engine.isPlaying) state=\(state)")
+                        }
                         if engine.seekRequested {
                             engine.seekRequested = false
                             seeked = true
@@ -752,6 +781,7 @@ final class AudiobookModel {
                             if short, idle >= 2, recoveries < 2 {
                                 recoveries += 1
                                 idle = 0
+                                ReadAloudLog.log("PLAYBACK stopped early at \(Int(rendered))s of \(Int(seconds))s — resuming in place")
                                 try? engine.ensureStarted()
                                 engine.resume()
                             } else if idle >= (short ? 60 : 2) {
@@ -1153,6 +1183,8 @@ final class AudiobookModel {
     /// entirely while audio is playing (a playing page keeps the process
     /// alive by itself).
     private func render(_ segment: AudiobookSegment, language: String) async throws -> AVAudioPCMBuffer {
+        let renderStart = Date()
+        ReadAloudLog.log("RENDER begin page=\(segment.page) chars=\(segment.text.count) engine=\(AppSettings.shared.readAloudEngine)")
         synthWindows += 1
         if synthWindows == 1, !engine.isPlaying { synthKeepAlive.start() }
         defer {
@@ -1189,6 +1221,7 @@ final class AudiobookModel {
         guard !samples.isEmpty else {
             throw CocoaError(.coderInvalidValue, userInfo: [NSLocalizedDescriptionKey: "no audio generated"])
         }
+        ReadAloudLog.log(String(format: "RENDER done page=%d %.1fs audio in %.1fs", segment.page, Double(samples.count) / Double(max(sampleRate, 1)), Date().timeIntervalSince(renderStart)))
         return Self.makeBuffer(samples, sampleRate: sampleRate)
     }
 

@@ -1,5 +1,6 @@
 import SwiftUI
 import MusicKit
+import UniformTypeIdentifiers
 import AVFoundation
 
 /// Settings root: Apple Music status, Clickwheel, Display, Playback, About.
@@ -346,6 +347,10 @@ struct ReadAloudSettingsScreen: View {
     @State private var samplePlayer: AVAudioPlayer?
     /// Voice currently being synthesized/played in the panel ("").
     @State private var sampling = ""
+    /// Files-app picker for a ZONOS3 reference recording.
+    @State private var showingAudioPicker = false
+    /// Transient status line in the Voices panel (adding a voice…).
+    @State private var panelNote = ""
 
     /// The shared read-aloud engine/voice-model store this page manages.
     private var store: ReadAloudVoiceStore { .shared }
@@ -358,6 +363,15 @@ struct ReadAloudSettingsScreen: View {
         let stored = ReadAloudVoiceStore.storedVoice(store.engine)
         return voices.first { $0 == stored } ?? voices[0]
     }
+
+    /// True for the ZONOS3 engine, whose voices are user-distilled speaker
+    /// vectors rather than presets (the panel gets an Add Voice row and
+    /// hold-center deletes).
+    private var isZonos: Bool { store.engine == .zonos }
+
+    /// Row id of the panel's Add Voice entry (never a stored voice name:
+    /// voice names are sanitized from file names, which can't contain "/").
+    private static let addVoiceRow = "hdr/addVoice"
 
     /// Rows: Engine (cycles the three engines), Voice Model (live
     /// download progress or cached state for the SELECTED engine),
@@ -413,9 +427,12 @@ struct ReadAloudSettingsScreen: View {
             }
         }
         .onWheel { handle($0) }
+        .sheet(isPresented: $showingAudioPicker) {
+            DocumentPicker(types: [.audio]) { url in addVoice(from: url) }
+        }
     }
 
-    /// Voice audition panel: every preset of the selected engine in a
+    /// Voice audition panel: every voice of the selected engine in a
     /// windowed MenuList (21 Pocket voices exceed the LCD — the list
     /// steps row-by-row with the wheel like every other menu); center
     /// picks a voice AND plays a short sample through it, ✓ marks the
@@ -424,9 +441,9 @@ struct ReadAloudSettingsScreen: View {
         ModalPanel(title: "Voices — \(store.engine.title)", onClose: { voicesOpen = false }) {
             VStack(spacing: 0) {
                 MenuList(items: voiceItems, selection: voiceSel, compact: true)
-                    .frame(height: min(Double(voices.count) * 34.0, 214))
+                    .frame(height: min(Double(voiceItems.count) * 34.0, 214))
                     .padding(.horizontal, 6)
-                Text("Center previews & sets")
+                Text(panelNote.isEmpty ? (isZonos ? "Center sets · hold deletes" : "Center previews & sets") : panelNote)
                     .font(Theme.font(10, .semibold))
                     .foregroundStyle(Theme.inkDim)
                     .padding(.top, 6)
@@ -438,11 +455,40 @@ struct ReadAloudSettingsScreen: View {
     /// MenuList rows for the engine's voices: ✓ = effective default,
     /// ▶ = sample currently synthesizing/playing.
     private var voiceItems: [MenuItem] {
-        voices.map { name in
+        var rows: [MenuItem] = []
+        if isZonos {
+            rows.append(MenuItem(id: Self.addVoiceRow, title: "Add Voice…", symbol: "plus.circle.fill", showsChevron: false, isActionRow: true))
+        }
+        rows += voices.map { name in
             MenuItem(
                 id: name, title: name,
                 detail: sampling == name ? "▶" : (name == currentVoice ? "✓" : ""),
                 showsChevron: false)
+        }
+        return rows
+    }
+
+    /// Presents the Files picker for a reference recording (WAV/MP3/M4A —
+    /// any audio; 5–30 s of clean speech clones best).
+    private func addVoice() {
+        panelNote = "Pick a recording…"
+        showingAudioPicker = true
+    }
+
+    /// Distills the picked recording into a voice and makes it the default.
+    private func addVoice(from url: URL) {
+        panelNote = "Adding voice…"
+        Task {
+            do {
+                let name = try await store.addZonosVoice(fromAudio: url)
+                ReadAloudVoiceStore.setStoredVoice(name, for: store.engine)
+                voiceSel = max(0, voiceItems.firstIndex { $0.id == name } ?? 0)
+                panelNote = "Added \(name)"
+            } catch {
+                panelNote = String("Failed: \(error.localizedDescription)".prefix(40))
+            }
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            if ["Added", "Failed"].contains(where: { panelNote.hasPrefix($0) }) { panelNote = "" }
         }
     }
 
@@ -453,15 +499,32 @@ struct ReadAloudSettingsScreen: View {
         switch event {
         case .tick(let d):
             if voicesOpen {
-                moveListSelection(&voiceSel, count: voices.count, delta: d, settings: settings)
+                moveListSelection(&voiceSel, count: voiceItems.count, delta: d, settings: settings)
             } else {
                 moveListSelection(&selection, count: items.count, delta: d, settings: settings)
             }
         case .select:
             if voicesOpen {
-                pickVoice(voices[min(voiceSel, voices.count - 1)])
+                let row = voiceItems[min(voiceSel, voiceItems.count - 1)]
+                if row.id == Self.addVoiceRow {
+                    addVoice()
+                } else {
+                    pickVoice(row.title)
+                }
             } else {
                 activate(items[min(selection, items.count - 1)].id)
+            }
+        case .centerHold:
+            guard voicesOpen, isZonos else { break }
+            let row = voiceItems[min(voiceSel, voiceItems.count - 1)]
+            guard row.id != Self.addVoiceRow, ZonosVoices.embedding(named: row.title) != nil else { break }
+            store.deleteZonosVoice(named: row.title)
+            if sampling == row.title { sampling = "" }
+            voiceSel = 0
+            panelNote = "Deleted \(row.title)"
+            Task {
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                if panelNote.hasPrefix("Deleted") { panelNote = "" }
             }
         case .menu:
             if voicesOpen {

@@ -20,6 +20,17 @@ import UIKit
 ///   "literary" voices, 24 kHz. Sentence chunks of ≤50 tokens.
 /// - **pocket**: Kyutai Pocket TTS 100M, `english_2026-10` pack, int8 —
 ///   ~550 MB, richer prosody than the small models, same 26 voices.
+/// - **zonos**: Zyphra ZONOS3-Mini via the Swift-MLX port vendored in
+///   `Vendor/Zonos3Core` — ~1.28 GB, 44.1 kHz, on the GPU through MLX;
+///   NO preset voices: every voice is a speaker vector the user distills
+///   on this device from a reference recording (Settings → Read Aloud →
+///   Voices → Add Voice). Device-verified 2026-12-30 on the 16e: loads in
+///   ~0.8 s, synthesizes 2.4–2.8× real time, peaks ≈ 1.6 GB — but ONLY
+///   with MLX's buffer cache capped (`ZonosEngine.cacheLimitBytes`); the
+///   port's uncapped default gets the process killed mid-synthesis at
+///   ≈ 2.6 GB, the same death as the removed MLX engines below. It has no
+///   text normalizer on iOS (the port ships Zyphra's as a macOS-only
+///   binary), so numbers and symbols are read as written.
 ///
 /// History — engines that are GONE and why (do not re-add without new
 /// evidence):
@@ -42,7 +53,8 @@ import UIKit
 ///   currently no OS version or routing on iOS that is demonstrated safe
 ///   for long sessions".
 /// - **MLX engines (qwen/breeze)**: SIGKILL at synthesis start on the
-///   16e/iOS 27.3 (removed 2026-11-19).
+///   16e/iOS 27.3 (removed 2026-11-19) — uncapped MLX memory; the zonos
+///   engine survives the same chip with the cache capped.
 ///
 /// The store's `init` sweeps the caches of the dead engines (supertonic,
 /// MLX, and the lowercase-rooted chatterbox tree).
@@ -56,6 +68,7 @@ final class ReadAloudVoiceStore {
         case pocketSmall = "pocket18"
         case pocket = "pocket100"
         case paradee = "paradee"
+        case zonos = "zonos3"
 
         /// Settings-row label.
         var title: String {
@@ -63,6 +76,7 @@ final class ReadAloudVoiceStore {
             case .pocketSmall: return "Pocket 18m"
             case .pocket: return "Pocket 100M"
             case .paradee: return "Paradee 8M"
+            case .zonos: return "ZONOS3-Mini"
             }
         }
 
@@ -72,6 +86,7 @@ final class ReadAloudVoiceStore {
             case .pocketSmall: return 145_000_000
             case .pocket: return 550_000_000
             case .paradee: return 30_000_000  // 12 MB models + Kokoro G2P
+            case .zonos: return ZonosEngine.expectedBytes
             }
         }
 
@@ -97,6 +112,12 @@ final class ReadAloudVoiceStore {
                 // bm_fable first = the default voice (user preference
                 // 2026-11-19).
                 return ["bm_fable", "af_heart", "bf_isabella", "am_puck"]
+            case .zonos:
+                // The user's distilled voices; never empty (callers index
+                // [0]) — with none stored the row says so and synthesis
+                // runs without a speaker (the model picks one).
+                let names = ZonosVoices.names()
+                return names.isEmpty ? ["No voice yet"] : names
             }
         }
 
@@ -140,6 +161,7 @@ final class ReadAloudVoiceStore {
             pocketSmallBackend = nil
             pocketBackend = nil
             paradeeBackend = nil
+            zonosBackend = nil
             readyTask = nil
             stopProgressPolling()
             state = Self.hasCachedModel(newValue) ? .ready : .notStarted
@@ -189,6 +211,8 @@ final class ReadAloudVoiceStore {
                 ttsRoot.appendingPathComponent("paradee-8m-coreml"),
                 ttsRoot.appendingPathComponent("kokoro"),
             ]
+        case .zonos:
+            return [ZonosEngine.modelDirectory(root: ttsRoot)]
         }
     }
 
@@ -233,6 +257,7 @@ final class ReadAloudVoiceStore {
         pocketSmallBackend = nil
         pocketBackend = nil
         paradeeBackend = nil
+        zonosBackend = nil
         state = .notStarted
     }
 
@@ -242,6 +267,8 @@ final class ReadAloudVoiceStore {
     private var pocketBackend: PocketTtsManager?
     /// The loaded Paradee backend, nil until `prepare()`.
     private var paradeeBackend: ParadeeManager?
+    /// The ZONOS3 engine (weights + synthesizer), nil until `prepare()`.
+    private var zonosBackend: ZonosEngine?
     /// In-flight prepare task — awaited by concurrent `prepare()` calls so
     /// the download happens once (single-flight).
     private var readyTask: Task<Void, Never>?
@@ -267,6 +294,19 @@ final class ReadAloudVoiceStore {
             for dir in Self.cacheDirs(purge) {
                 try? FileManager.default.removeItem(at: dir)
             }
+        }
+        // ZONOS3 must leave the GPU the moment the app leaves the foreground
+        // (see `ZonosDevicePolicy`); willResignActive fires before the
+        // background transition completes, so no GPU work starts during it.
+        let center = NotificationCenter.default
+        center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { _ in
+            ZonosDevicePolicy.setBackground(true)
+        }
+        center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+            ZonosDevicePolicy.setBackground(true)
+        }
+        center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            ZonosDevicePolicy.setBackground(false)
         }
         let fm = FileManager.default
         let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -345,6 +385,7 @@ final class ReadAloudVoiceStore {
                     self.pocketSmallBackend = nil
                     self.pocketBackend = nil
                     self.paradeeBackend = nil
+                    self.zonosBackend = nil
                     self.state = .downloading(progress: 0)
                     LiveActivityManager.shared.downloadStarted()
                     self.startProgressPolling(dirs: Self.cacheDirs(current))
@@ -393,6 +434,7 @@ final class ReadAloudVoiceStore {
         case .pocketSmall: return pocketSmallBackend != nil
         case .pocket: return pocketBackend != nil
         case .paradee: return paradeeBackend != nil
+        case .zonos: return zonosBackend?.isLoaded == true
         }
     }
 
@@ -440,6 +482,18 @@ final class ReadAloudVoiceStore {
                 computeUnits: .cpuOnly)
             try await manager.initialize()
             paradeeBackend = manager
+        case .zonos:
+            if let zonosBackend, zonosBackend.isLoaded { return }
+            let directory = ZonosEngine.modelDirectory(root: Self.ttsRoot)
+            if !ZonosEngine.isComplete(in: directory) {
+                try await ZonosModelDownload.download(into: directory)
+            }
+            let engine = zonosBackend ?? ZonosEngine()
+            zonosBackend = engine
+            // Loading reads 1.28 GB and builds MLX graphs — off the main actor.
+            try await Task.detached(priority: .userInitiated) {
+                try engine.load(directory: directory)
+            }.value
         }
     }
 
@@ -538,6 +592,43 @@ final class ReadAloudVoiceStore {
             let voice = ParadeeVoice(rawValue: voiceName) ?? .bmFable
             let samples = try await backend.synthesize(text: text, voice: voice)
             return (samples, 24_000)
+        case .zonos:
+            guard let backend = zonosBackend else {
+                throw CocoaError(.coderInvalidValue, userInfo: [NSLocalizedDescriptionKey: "engine not ready"])
+            }
+            // The port's API is synchronous and GPU-bound — run it off the
+            // main actor. A voice file deleted after the model loaded just
+            // drops to the model's own speaker.
+            let voice = ZonosVoices.embedding(named: voiceName)
+            let samples = try await Task.detached(priority: .userInitiated) {
+                try backend.synthesize(text: text, voice: voice)
+            }.value
+            return (samples, 44_100)
+        }
+    }
+
+    /// Distills a custom ZONOS3 voice from a picked audio file and stores
+    /// it under the file's name (uniquified). Downloads/loads the engine
+    /// first, like `synthesize`.
+    ///
+    /// - Returns: the name the voice was stored under.
+    func addZonosVoice(fromAudio url: URL) async throws -> String {
+        try await prepare()
+        guard let backend = zonosBackend else {
+            throw CocoaError(.coderInvalidValue, userInfo: [NSLocalizedDescriptionKey: "engine not ready"])
+        }
+        let vector = try await Task.detached(priority: .userInitiated) {
+            try backend.embedding(fromAudio: url)
+        }.value
+        return try ZonosVoices.store(vector, preferredName: url.lastPathComponent)
+    }
+
+    /// Deletes a stored ZONOS3 voice; when it was the engine's default the
+    /// default falls back to the first remaining voice.
+    func deleteZonosVoice(named name: String) {
+        ZonosVoices.delete(named: name)
+        if ZonosVoices.embedding(named: Self.storedVoice(.zonos)) == nil {
+            AppSettings.shared.setAudiobookVoice("", engine: Engine.zonos.rawValue)
         }
     }
 }
