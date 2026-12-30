@@ -10,7 +10,7 @@ import ActivityKit
 /// no push token or frequent updates needed.
 struct TrackActivityAttributes: ActivityAttributes {
     enum Kind: String, Codable, Hashable {
-        case timer, stopwatch, recorder, transcription, modelDownload
+        case timer, stopwatch, recorder, transcription, modelDownload, audiobook
 
         var title: String {
             switch self {
@@ -19,6 +19,7 @@ struct TrackActivityAttributes: ActivityAttributes {
             case .recorder: return "Voice Memo"
             case .transcription: return "Transcribing"
             case .modelDownload: return "Speech Model"
+            case .audiobook: return "Read Aloud"
             }
         }
     }
@@ -39,6 +40,10 @@ struct TrackActivityAttributes: ActivityAttributes {
         var progress: Double?
         /// Transcription: the memo name (running) or status text (final).
         var label: String?
+        /// Read Aloud: what the voice is doing right now ("Warming up…",
+        /// "Reading page 3", "Paused", a failure reason). Optional and
+        /// last so states written by older builds still decode.
+        var status: String?
     }
 
     var kind: Kind

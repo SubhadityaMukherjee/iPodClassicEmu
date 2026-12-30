@@ -17,9 +17,19 @@ final class AudiobookModelTests: XCTestCase {
     private final class MockSynth: AudiobookSynthesizerType {
         var feedsWholePages = false
         private(set) var synthesized: [String] = []
+        /// While true the NEXT synthesis call blocks until `release()` —
+        /// holds the loop inside the warm-up window so tests can inspect it.
+        var holdNext = false
+        private var released = false
+        func release() { released = true }
+
         var isReady: Bool { true }
         func ensureReady() async throws {}
         func synthesize(_ text: String, language: String, voiceName: String) async throws -> (samples: [Float], sampleRate: Int) {
+            if holdNext {
+                holdNext = false
+                while !released { try await Task.sleep(nanoseconds: 5_000_000) }
+            }
             synthesized.append(text)
             return (Array(repeating: Float(0.1), count: max(8, text.count * 2)), 24_000)
         }
@@ -637,5 +647,108 @@ final class AudiobookModelTests: XCTestCase {
         XCTAssertEqual(AudiobookLanguage.detect("Hello."), "en")
         // Numbers/names only — default English.
         XCTAssertEqual(AudiobookLanguage.detect("Chapter 12 page 47 1888 23 91 44"), "en")
+    }
+
+    // MARK: Warm-up window + Live Activity
+
+    /// Records every Live Activity call in order (the model's sink seam).
+    private final class RecordingSink: AudiobookActivitySink {
+        private(set) var events: [String] = []
+        func audiobookStarted(title: String) { events.append("started:\(title)") }
+        func audiobookUpdate(status: String, title: String, paused: Bool) {
+            events.append("update:\(paused ? "paused " : "")\(status)")
+        }
+        func audiobookEnded() { events.append("ended") }
+        func audiobookFailed(reason: String, title: String) { events.append("failed:\(reason)") }
+    }
+
+    /// Opens the card and holds the first synthesis so the session sits in
+    /// its warm-up window.
+    private func makeWarmingModel(_ engine: MockEngine, _ sink: RecordingSink,
+                                  synth: MockSynth? = nil) -> (AudiobookModel, FakeProvider) {
+        let synth = synth ?? MockSynth()
+        synth.holdNext = true
+        let box = FakeProvider(chapters: [[seg(0, "First sentence."), seg(1, "Second sentence.")]])
+        let model = AudiobookModel(engine: engine, synthesis: synth, activity: sink)
+        model.start(provider: box.provider(), title: "QA Book")
+        return (model, box)
+    }
+
+    func testWarmUpOpensBeforeAnythingSoundsAndClosesWhenAudioStarts() async throws {
+        let engine = MockEngine()
+        let synth = MockSynth()
+        let sink = RecordingSink()
+        let (model, box) = makeWarmingModel(engine, sink, synth: synth)
+
+        // Synchronously after start: the card is up and the warm-up window
+        // is open — before the engine has loaded or a page was rendered.
+        XCTAssertTrue(model.isWarmingUp, "the gap before the first word must be labelled, not 'Reading'")
+        XCTAssertEqual(model.statusText, "Warming up…")
+        XCTAssertEqual(sink.events.first, "started:QA Book")
+
+        try await waitUntil({ synth.holdNext == false }, "synthesis entered")
+        XCTAssertTrue(model.isWarmingUp)
+        XCTAssertTrue(sink.events.contains { $0.hasPrefix("update:") && $0.contains("Warming up") },
+                      "the lock-screen card shows the warm-up, not a reading state")
+
+        synth.release()
+        try await waitUntil({ engine.played.count == 1 }, "audio started")
+        XCTAssertFalse(model.isWarmingUp, "audio started — the window closes")
+        XCTAssertEqual(model.statusText, "Reading page 1")
+        XCTAssertEqual(box.shownPage, 0)
+        model.stop()
+    }
+
+    func testPrefetchedPageStartsWithoutAWarmUpFlash() async throws {
+        let engine = MockEngine()
+        let synth = MockSynth()
+        let sink = RecordingSink()
+        let (model, box) = makeWarmingModel(engine, sink, synth: synth)
+        synth.release()
+        try await waitUntil({ engine.played.count == 1 }, "audio started")
+        XCTAssertFalse(model.isWarmingUp)
+
+        // The next page was prefetched while page 1 played, so it starts
+        // with no warm-up at all (no breathing flash between pages).
+        synth.holdNext = false
+        try await waitUntil({ synth.synthesized.count == 2 }, "page 2 prefetched")
+        engine.finishPage()
+        try await waitUntil({ engine.played.count == 2 }, "page 2 playing")
+        XCTAssertFalse(model.isWarmingUp)
+        XCTAssertEqual(box.shownPage, 1)
+        model.stop()
+    }
+
+    func testActivityFollowsPauseResumeStopAndNaturalEnd() async throws {
+        let engine = MockEngine()
+        let synth = MockSynth()
+        let sink = RecordingSink()
+        let (model, box) = makeWarmingModel(engine, sink, synth: synth)
+        synth.release()
+        try await waitUntil({ engine.played.count == 1 }, "audio started")
+
+        model.togglePlayPause()
+        XCTAssertEqual(model.state, .paused)
+        XCTAssertTrue(sink.events.contains { $0.hasPrefix("update:paused ") })
+        XCTAssertFalse(model.isWarmingUp)
+
+        model.togglePlayPause()
+        XCTAssertTrue(sink.events.contains { $0.contains("Reading page 1") && !$0.contains("paused") })
+        XCTAssertEqual(box.shownPage, 0)
+
+        model.stop()
+        XCTAssertEqual(sink.events.last, "ended", "leaving Read Aloud dismisses the card")
+
+        // Book read to its end: the card must not outlive the session.
+        let sink2 = RecordingSink()
+        let engine2 = MockEngine()
+        let box2 = FakeProvider(chapters: [[seg(0, "Only sentence.")]])
+        let model2 = AudiobookModel(engine: engine2, synthesis: MockSynth(), activity: sink2)
+        model2.start(provider: box2.provider(), title: "Short Book")
+        try await waitUntil({ engine2.played.count == 1 }, "playing")
+        engine2.finishPage()
+        try await waitUntil({ model2.state == .idle }, "book end")
+        XCTAssertEqual(sink2.events.last, "ended")
+        XCTAssertFalse(model2.isWarmingUp)
     }
 }

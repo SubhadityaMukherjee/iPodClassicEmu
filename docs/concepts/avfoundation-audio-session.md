@@ -30,6 +30,15 @@ root cause of most "audio mysteriously stops" bugs.
   -bearing: without it, iOS engages the AirPods mic, finds no declared BT
   support, and churns A2DP↔HFP until the AirPods disconnect. With it:
   one clean switch, mic + monitoring through the AirPods.
+- **Recording silences haptics unless the session opts in.** While the
+  microphone is open iOS suppresses haptics AND system sounds (so they
+  can't bleed into the recording) — CoreHaptics ticks and the wheel's
+  click sounds both go dead the moment recording starts.
+  `setAllowHapticsAndSystemSoundsDuringRecording(true)` (default `false`)
+  restores them; `RecorderModel.sessionActivator` calls it after
+  `setCategory`. Trade-off: a tick can now land faintly on the memo. It
+  only matters for `.playAndRecord`/`.record` — the plain `.playback`
+  session used everywhere else never suppresses haptics.
 - **SilentKeepAlive** — a silent looping `AVAudioPlayer` whose only job
   is to keep the session (and thus the process) alive during background
   transcription/TTS synthesis.

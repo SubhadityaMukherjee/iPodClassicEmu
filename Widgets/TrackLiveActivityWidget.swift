@@ -13,6 +13,7 @@ private extension TrackActivityAttributes.Kind {
         case .recorder: return "mic.fill"
         case .transcription: return "waveform"
         case .modelDownload: return "arrow.down.circle"
+        case .audiobook: return "book.fill"
         }
     }
 }
@@ -26,8 +27,9 @@ struct TrackLiveActivityWidget: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label(context.attributes.kind.title, systemImage: context.attributes.kind.icon)
+                    Label(headerText(context), systemImage: context.attributes.kind.icon)
                         .font(.headline)
+                        .lineLimit(1)
                         .foregroundStyle(accent(context))
                 }
                 DynamicIslandExpandedRegion(.trailing) {
@@ -36,9 +38,17 @@ struct TrackLiveActivityWidget: Widget {
                         .foregroundStyle(.white.opacity(0.6))
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    timeText(context)
-                        .font(.system(size: 34, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(accent(context))
+                    // Read Aloud's headline on the lock screen is the book;
+                    // the island keeps the classic elapsed readout.
+                    Group {
+                        if context.attributes.kind == .audiobook, context.state.pausedValue == nil {
+                            Text(timerInterval: context.state.segmentStart...context.state.endDate, countsDown: false)
+                        } else {
+                            timeText(context)
+                        }
+                    }
+                    .font(.system(size: 34, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(accent(context))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } compactLeading: {
@@ -71,6 +81,14 @@ private func timeText(_ context: ActivityViewContext<TrackActivityAttributes>) -
         Text("Done")
     } else if context.attributes.kind == .transcription || context.attributes.kind == .modelDownload {
         Text(s.progress.map { "\(Int(($0 * 100).rounded()))%" } ?? "…")
+    } else if context.attributes.kind == .audiobook, let paused = s.pausedValue {
+        Text(paused.liveClock)
+    } else if context.attributes.kind == .audiobook {
+        // The book being read is the card's headline; the elapsed time
+        // sits in the status line below (lock screen) / status above.
+        Text(s.label ?? "Read Aloud")
+            .font(.system(size: 24, weight: .semibold, design: .default))
+            .lineLimit(2)
     } else if let paused = s.pausedValue {
         Text(paused.liveClock)
     } else if context.attributes.kind == .timer {
@@ -100,9 +118,20 @@ private func islandExtra(_ context: ActivityViewContext<TrackActivityAttributes>
         Text("till done")
     } else if context.attributes.kind == .modelDownload {
         Text("one time")
+    } else if context.attributes.kind == .audiobook {
+        // "Warming up…" / "Reading page 3" / "Paused" — the status line
+        // tells a locked-screen glance whether the silence is a warm-up.
+        Text(context.state.status ?? "Read Aloud")
+            .lineLimit(1)
     } else {
         Text("REC")
     }
+}
+
+/// Card header: the kind's name, except Read Aloud which names the BOOK
+/// (the icon already says "Read Aloud").
+private func headerText(_ context: ActivityViewContext<TrackActivityAttributes>) -> String {
+    context.attributes.kind == .audiobook ? (context.state.label ?? "Read Aloud") : context.attributes.kind.title
 }
 
 private func accent(_ context: ActivityViewContext<TrackActivityAttributes>) -> Color {
@@ -123,15 +152,20 @@ private struct LockScreenTrackView: View {
         if context.attributes.kind == .recorder, context.state.pausedValue == nil {
             return "record.circle"
         }
+        if context.attributes.kind == .audiobook, context.state.pausedValue == nil {
+            // Speaking: the animated waveform glyph; paused keeps the book.
+            return "waveform"
+        }
         return context.attributes.kind.icon
     }
 
     var body: some View {
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Label(context.attributes.kind.title, systemImage: context.attributes.kind.icon)
+                Label(headerText(context), systemImage: context.attributes.kind.icon)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.55))
+                    .lineLimit(1)
                 timeText(context)
                     .font(.system(size: 36, weight: .semibold, design: .monospaced))
                     .foregroundStyle(accentColor)
@@ -178,6 +212,19 @@ private struct LockScreenTrackView: View {
             Text(s.label ?? "Transcribing…")
         } else if context.attributes.kind == .modelDownload {
             Text(s.label ?? "Downloading…")
+        } else if context.attributes.kind == .audiobook {
+            // Status line (left) and elapsed reading time (right): the big
+            // monospaced readout is the page's book title, so time lives here.
+            HStack {
+                Text(s.status ?? "Read Aloud")
+                Spacer(minLength: 0)
+                if let paused = s.pausedValue {
+                    Text(paused.liveClock).monospacedDigit()
+                } else {
+                    Text(timerInterval: s.segmentStart...s.endDate, countsDown: false)
+                        .monospacedDigit()
+                }
+            }
         } else {
             Text("Recording")
         }

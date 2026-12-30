@@ -1460,14 +1460,22 @@ struct BookScreen: View {
 
     // MARK: Read aloud
 
+    /// Toast for center/play-pause: "Preparing voice…" while the warm-up
+    /// window is open — "Reading" over a silent speaker was misleading.
+    private var readingToast: String {
+        let book = model.audiobook
+        guard book.state == .playing else { return "Paused" }
+        return book.isWarmingUp ? "Preparing voice…" : "Reading"
+    }
+
     /// Starts audiobook mode at the page the reader is showing. Music
     /// yields — one audio source at a time.
     @MainActor private func startReadAloud() {
         guard book != nil else { return }
         if model.player.isPlaying { model.player.togglePlayPause() }
-        model.audiobook.start(provider: makeAudiobookProvider())
+        model.audiobook.start(provider: makeAudiobookProvider(), title: book?.title ?? "")
         closePanel()
-        showToast("Read Aloud starting")
+        showToast("Warming up the voice…")
     }
 
     /// Bundles this screen's rendering closures into the model-facing
@@ -1750,7 +1758,7 @@ struct BookScreen: View {
             } else if model.audiobook.isActive {
                 // While read-aloud is active, center = play/pause.
                 model.audiobook.togglePlayPause()
-                showToast(model.audiobook.state == .playing ? "Reading" : "Paused")
+                showToast(readingToast)
             } else {
                 openContents()
             }
@@ -1759,7 +1767,7 @@ struct BookScreen: View {
             // audiobook the buttons do nothing here (music is stopped).
             if model.audiobook.isActive {
                 model.audiobook.togglePlayPause()
-                showToast(model.audiobook.state == .playing ? "Reading" : "Paused")
+                showToast(readingToast)
             }
         case .centerHold:
             // Hold center: book settings (both PDF and EPUB).

@@ -199,6 +199,58 @@ final class LiveActivityManager {
             dismissalPolicy: state == "done" ? .default : .immediate)
     }
 
+    // MARK: Read Aloud
+
+    /// Opens the Read Aloud card for `title`, counting up from the start
+    /// of the session. Retries re-derive nothing — the elapsed base is
+    /// the session start, which doesn't move.
+    func audiobookStarted(title: String) {
+        audiobookStartedAt = Date()
+        start(.audiobook, total: 0, staleDate: nil, state: audiobookState(
+            status: "Warming up…", title: title, paused: false))
+    }
+
+    /// Re-posts the card with a new status line ("Reading page 3",
+    /// "Paused", a failure reason).
+    ///
+    /// - Parameters:
+    ///   - status: what the voice is doing right now.
+    ///   - title: book title (card header).
+    ///   - paused: true freezes the elapsed readout.
+    func audiobookUpdate(status: String, title: String, paused: Bool) {
+        guard activities[.audiobook] != nil else { return }
+        update(.audiobook, state: audiobookState(status: status, title: title, paused: paused))
+    }
+
+    /// Dismisses the Read Aloud card (Read Aloud exited).
+    func audiobookEnded() {
+        audiobookStartedAt = nil
+        finish(.audiobook)
+    }
+
+    /// Leaves the card up with the failure reason so a morning glance
+    /// explains the silence; the user swipes it away.
+    func audiobookFailed(reason: String, title: String) {
+        guard activities[.audiobook] != nil else { return }
+        // Freeze at the elapsed readout: build the final state BEFORE
+        // dropping the session base it is measured from.
+        let final = audiobookState(status: reason, title: title, paused: true)
+        finish(.audiobook, finalState: final, dismissalPolicy: .default)
+        audiobookStartedAt = nil
+    }
+
+    /// Session start of the running Read Aloud card (elapsed base).
+    private var audiobookStartedAt: Date?
+
+    /// Count-up (or frozen) Read Aloud state carrying the status line.
+    private func audiobookState(status: String, title: String, paused: Bool) -> TrackActivityAttributes.ContentState {
+        let base = audiobookStartedAt.map { Date().timeIntervalSince($0) } ?? 0
+        return .init(endDate: paused ? Date() : .distantFuture,
+                     segmentStart: Date().addingTimeInterval(-base),
+                     pausedValue: paused ? base : nil,
+                     laps: 0, done: false, progress: nil, label: title, status: status)
+    }
+
     // MARK: Model download
 
     /// Opens an indeterminate "Downloading…" card for a voice-model fetch.

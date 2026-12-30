@@ -3,8 +3,8 @@
 A **Live Activity** is a card your app pins to the Lock Screen (and, on
 supported devices, the Dynamic Island) that updates in real time while your
 app is backgrounded — Apple's own Clock timer, food delivery, flight
-boards. This app mirrors the timer, stopwatch, and voice-memo recording
-there.
+boards. This app mirrors the timer, stopwatch, voice-memo recording, transcription,
+model downloads, and Read Aloud there.
 
 ## The three moving parts
 
@@ -59,13 +59,30 @@ await activity.end(nil, dismissalPolicy: .immediate)
   `liveactivity`.
 - **One activity per kind** — starting a second timer replaces the first
   (matching Apple's Clock behavior).
+- **Read Aloud's card carries a status line.** The audiobook loop has long
+  silent windows that are NOT failures — the first page of a session is
+  synthesized whole before any audio plays (11–16 s measured on an iPhone
+  16e with the ZONOS engine), and an auto-restart backs off for seconds.
+  `ContentState.status` ("Warming up…", "Preparing page 3…", "Reading page
+  3", "Paused", or the failure reason) plus a book-title header make the
+  lock screen say which it is. The field is an OPTIONAL added last, so a
+  card written by an older build still decodes. Its elapsed readout counts
+  from the session start (`audiobookStartedAt`), which `finish` must not
+  drop before the final state is built.
+- **Only `request` needs the foreground.** `update`/`end` work from the
+  background, so a session that STARTS in the foreground (Read Aloud is
+  always started from the book screen) can keep its card current all
+  night. A start requested while backgrounded throws — the retry ladder
+  gives it ~5 s, no more.
 
 ## Constraints worth knowing
 
 - Requires a real device for Dynamic Island; the simulator shows lock
   screen cards only.
 - Activities expire (8h hard cap, 12h stale limit system-wide); long
-  recordings update states at coarse milestones.
+  recordings update states at coarse milestones. An overnight Read Aloud
+  session outlives its card — the audio keeps going, the lock screen just
+  stops showing it after ~8 h.
 - `Activity.request` throws — the manager catches and queues rather than
   crashing launch.
 

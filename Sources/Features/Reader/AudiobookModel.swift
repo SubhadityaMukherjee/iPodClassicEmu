@@ -351,6 +351,22 @@ extension AudiobookSynthesizerType {
     var maxUnitChars: Int { 200 }
 }
 
+/// Lock-screen mirror of the Read Aloud session (LiveActivityManager in
+/// the app; nil in unit tests, which never request an activity).
+@MainActor
+protocol AudiobookActivitySink: AnyObject {
+    /// Opens the card for the book `title`, counting up from now.
+    func audiobookStarted(title: String)
+    /// Re-posts the status line.
+    func audiobookUpdate(status: String, title: String, paused: Bool)
+    /// Dismisses the card.
+    func audiobookEnded()
+    /// Leaves the card up with the failure reason.
+    func audiobookFailed(reason: String, title: String)
+}
+
+extension LiveActivityManager: AudiobookActivitySink {}
+
 /// Audiobook mode for the book reader: on-device neural TTS (three
 /// English engines selectable in Settings → Read Aloud — Paradee 8M
 /// default, Pocket 18m, Pocket 100M; see ReadAloudTTS.swift) that reads
@@ -372,12 +388,34 @@ final class AudiobookModel {
         case failed(String)
     }
 
-    /// Current phase; every change rewrites the QA status file.
+    /// Current phase; every change rewrites the QA status file and the
+    /// Live Activity card.
     private(set) var state: State = .idle {
-        didSet { writeStatus() }
+        didSet {
+            writeStatus()
+            mirrorActivity()
+        }
     }
     /// Page (chapter-relative) currently being spoken.
-    private(set) var page: Int = 0
+    private(set) var page: Int = 0 {
+        didSet { if state == .playing { mirrorActivity() } }
+    }
+    /// True while the session is active but NO voice is sounding yet —
+    /// the warm-up window. It opens at `start` (engine load + the first
+    /// page's synthesis, which can be several seconds), before an
+    /// uncached page, and during an auto-restart's backoff, and closes
+    /// the moment audio starts. The status-bar dot breathes on it: a
+    /// solid "reading" dot during the silent gap read as a hang.
+    private(set) var isWarmingUp = false {
+        didSet { mirrorActivity() }
+    }
+    /// What the warm-up is doing, for the status row / card
+    /// ("Warming up…", "Preparing page 3…", "Retrying…").
+    private var warmNote = "Warming up…"
+    /// Lock-screen mirror of the session (nil in unit tests).
+    private let activity: AudiobookActivitySink?
+    /// Book title shown on the Live Activity card.
+    private var bookTitle = ""
 
     /// Extra detail for the rolling status line (e.g. what stage inside
     /// the current segment: fetching voice, synthesizing N chars, playing).
@@ -480,14 +518,17 @@ final class AudiobookModel {
 
     /// Production wiring: the real engine and voice store.
     convenience init() {
-        self.init(engine: AudiobookAudioEngine(), synthesis: ReadAloudVoiceStore.shared)
+        self.init(engine: AudiobookAudioEngine(), synthesis: ReadAloudVoiceStore.shared,
+                  activity: LiveActivityManager.shared)
     }
 
     /// Test-friendly initializer (both backends are seams); restores the
     /// persisted voice/speed onto the engine.
-    init(engine: AudiobookAudioEngineType, synthesis: AudiobookSynthesizerType) {
+    init(engine: AudiobookAudioEngineType, synthesis: AudiobookSynthesizerType,
+         activity: AudiobookActivitySink? = nil) {
         self.engine = engine
         self.synthesis = synthesis
+        self.activity = activity
         let stored = AppSettings.shared.audiobookVoice(engine: AppSettings.shared.readAloudEngine)
         self.currentVoice = Self.voices.first { $0 == stored } ?? Self.voices[0]
         self.engine.rate = Self.speeds[AppSettings.shared.audiobookSpeedIndex]
@@ -532,15 +573,39 @@ final class AudiobookModel {
         let v = Self.speeds[min(max(speedIndex, 0), Self.speeds.count - 1)]
         return v == v.rounded() ? String(format: "%.0f×", v) : String(format: "%g×", v)
     }
-    /// What the audiobook is doing right now, for the panel row.
+    /// One line saying what the voice is doing, shared by the panel row,
+    /// the Live Activity and the start toast — with the warm-up window
+    /// called out instead of "Playing" while nothing sounds yet.
     var statusText: String {
+        // Checked first: `start` opens the warm-up window synchronously,
+        // while the loop task only sets `.playing` on its first turn.
+        if isWarmingUp, state != .paused { return warmNote }
         switch state {
         case .idle: return "Off"
         case .downloading: return "Downloading voice engine…"
         case .loading: return "Preparing voices…"
-        case .playing: return "Playing page \(page + 1)"
+        case .playing: return "Reading page \(page + 1)"
         case .paused: return "Paused — page \(page + 1)"
         case .failed(let message): return message
+        }
+    }
+
+    /// Posts the session's phase to the card. Idle is NOT handled here:
+    /// `start` runs `stop` first (idle with the OLD title), so the
+    /// dismissal belongs to `stop` and the loop's natural end alone.
+    private func mirrorActivity() {
+        guard state != .idle else { return }
+        switch state {
+        case .idle:
+            break
+        case .downloading, .loading, .playing:
+            // Loading/downloading are phases of the warm-up: same card,
+            // the warm-up line says what it is doing.
+            activity?.audiobookUpdate(status: statusText, title: bookTitle, paused: false)
+        case .paused:
+            activity?.audiobookUpdate(status: statusText, title: bookTitle, paused: true)
+        case .failed(let message):
+            activity?.audiobookFailed(reason: message, title: bookTitle)
         }
     }
 
@@ -548,9 +613,16 @@ final class AudiobookModel {
 
     /// (Re)starts read-aloud for the open book; any prior session is
     /// stopped first.
-    func start(provider: AudiobookPageProvider) {
+    func start(provider: AudiobookPageProvider, title: String = "") {
         stop()
         restartsUsed = 0
+        bookTitle = title
+        warmNote = "Warming up…"
+        // Open the warm-up window BEFORE anything loads: the engine load
+        // and the first page's synthesis are the longest silence of a
+        // session, and the dot must breathe through all of it.
+        isWarmingUp = true
+        activity?.audiobookStarted(title: title.isEmpty ? "Read Aloud" : title)
         // Settings → Read Aloud is the single voice editor: re-read the
         // stored choice for the CURRENT engine every start (the in-book
         // panel no longer cycles voices, so without this a Settings
@@ -572,6 +644,7 @@ final class AudiobookModel {
         case .paused:
             engine.resume()
             state = .playing
+            isWarmingUp = false
         default:
             break
         }
@@ -580,6 +653,10 @@ final class AudiobookModel {
     /// Full teardown: loop, engine, keep-alive, provider, and buffer
     /// cache; state returns to idle.
     func stop() {
+        // A session that was never started owes the card nothing — `start`
+        // runs this first, and a dismiss before the request would only
+        // add noise to the Live Activity log.
+        let hadSession = state != .idle || isWarmingUp
         loop?.cancel()
         engine.seekRequested = false
         engine.stopPlayback()
@@ -593,6 +670,8 @@ final class AudiobookModel {
         synthWindows = 0
         if state != .idle { state = .idle }
         page = 0
+        isWarmingUp = false
+        if hadSession { activity?.audiobookEnded() }
     }
 
     /// Self-restart after a hard failure. The device log showed a whole
@@ -618,6 +697,9 @@ final class AudiobookModel {
             .notice("auto-restart #\(attempt) after: \(reason, privacy: .public)")
         segmentNote = "recovering — \(reason)"
         writeStatus()
+        // The backoff delay is silent too: keep breathing through it.
+        warmNote = "Retrying…"
+        isWarmingUp = true
         let delay = restartDelay(restartsUsed)
         ReadAloudLog.log("RESTART #\(attempt) in \(delay / 1_000_000_000)s after: \(reason)")
         loop = Task { [weak self] in
@@ -672,6 +754,9 @@ final class AudiobookModel {
         guard let provider else { return }
         state = .playing
         Logger(subsystem: "com.ipodclassic.app", category: "tts").notice("audiobook loop start")
+        // Only the session's first page gets the generic "Warming up…";
+        // later uncached pages name their page.
+        var firstWarmUp = true
         // First page: start where the reader is.
         let begin = await provider.currentPage()
         provider.showPage(begin)
@@ -722,6 +807,14 @@ final class AudiobookModel {
                 do {
                     segmentNote = "synthesizing \(segment.text.count) chars"
                     writeStatus()
+                    // A cached page (prefetched while the last one played)
+                    // starts at once — no warm-up flash; an uncached one
+                    // is synthesized first and the dot says so.
+                    if cache[segment.text] == nil {
+                        warmNote = firstWarmUp ? "Warming up…" : "Preparing page \(segment.page + 1)…"
+                        isWarmingUp = true
+                    }
+                    firstWarmUp = false
                     let buffer = try await bufferFor(segment, language: await provider.language())
                     try engine.ensureStarted()
                     if Task.isCancelled { return }
@@ -734,6 +827,7 @@ final class AudiobookModel {
                     // must not cut the page we are ABOUT to play — clear
                     // it on the same tick the audio starts.
                     engine.seekRequested = false
+                    isWarmingUp = false
                     guard engine.start(buffer) else {
                         // Playback failed to start — try to recover (the
                         // engine note stays in the status file).
@@ -834,7 +928,11 @@ final class AudiobookModel {
         if moved { restartsUsed = 0 } // healthy chapter → fresh recovery budget
         if !moved { break }
         }
-        if state == .playing || state == .paused { state = .idle }
+        if state == .playing || state == .paused {
+            state = .idle
+            isWarmingUp = false
+            activity?.audiobookEnded()
+        }
     }
 
     /// Moves sentences that straddle a SEGMENT (page) boundary wholly

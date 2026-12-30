@@ -136,9 +136,16 @@ struct TitleBarView: View {
     private var readAloudDot: some View {
         switch model.audiobook.state {
         case .playing, .downloading, .loading:
-            Circle().fill(readingDotColor)
-                .frame(width: 7, height: 7)
-                .padding(.trailing, 5)
+            if model.audiobook.isWarmingUp {
+                // Warm-up window (engine load, first page's synthesis, an
+                // auto-restart's backoff): nothing sounds yet, so the dot
+                // breathes instead of sitting solid as if it were reading.
+                PulsingDot(color: readingDotColor)
+            } else {
+                Circle().fill(readingDotColor)
+                    .frame(width: 7, height: 7)
+                    .padding(.trailing, 5)
+            }
         case .paused:
             Circle().strokeBorder(readingDotColor, lineWidth: 1.5)
                 .frame(width: 7, height: 7)
@@ -223,5 +230,30 @@ struct BatteryIcon: View {
                     .frame(width: 22, alignment: .center)
             }
         }
+    }
+}
+
+/// Status-bar dot that fades between full ink and a ghost, forever, while
+/// it is on screen — the "working, not stuck" indicator for Read Aloud's
+/// warm-up window. Its own view type so SwiftUI gives it a fresh identity
+/// (and restarts the animation) each time the warm-up opens.
+struct PulsingDot: View {
+    /// Ink at full strength (the ghost phase is 25% of it).
+    let color: Color
+    /// Animation driver; `body` reads it, so the fade re-renders.
+    @State private var ghost = false
+
+    var body: some View {
+        Circle()
+            .fill(color)
+            .frame(width: 7, height: 7)
+            .padding(.trailing, 5)
+            .opacity(ghost ? 0.25 : 1)
+            .onAppear {
+                ghost = false
+                withAnimation(.easeInOut(duration: 0.55).repeatForever(autoreverses: true)) {
+                    ghost = true
+                }
+            }
     }
 }

@@ -119,6 +119,14 @@ final class RecorderModel {
         do {
             try session.setCategory(.playAndRecord, mode: .default,
                                     options: [.defaultToSpeaker, .allowBluetoothHFP])
+            // iOS silences haptics and system sounds while the microphone
+            // is open (so they can't bleed into the recording) unless the
+            // session opts in — without this the wheel goes dead the
+            // moment Record is pressed: no scroll ticks, no button clicks.
+            // The trade is that a tick CAN land on the memo; the wheel's
+            // ticks are short transients, and the alternative is a wheel
+            // with no feedback for the whole recording.
+            try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
             try session.setActive(true)
             return true
         } catch {
